@@ -1,4 +1,5 @@
 import { clamp } from '../utils/geo.js';
+import { sanitizeErrorMessage, sanitizeText } from '../utils/sanitize.js';
 import { SUPPLY_TYPES } from '../data/hyderabadScenario.js';
 import { createAgentMessage, createAgentResponse } from './agentBase.js';
 
@@ -16,7 +17,8 @@ const SEVERITY_VALUE_MAP = {
  * Deterministic per-person supply requirement baseline adjusted by severity.
  */
 export function calculateSupplyNeedsFromPopulation(population, severity = 'Medium') {
-  const pop = Math.max(0, Number(population || 0));
+  const rawPop = Number(population ?? 0);
+  const pop = Number.isFinite(rawPop) ? Math.max(0, rawPop) : 0;
   const sevMultiplier =
     severity === 'Critical' ? 1.15 : severity === 'High' ? 1.05 : severity === 'Medium' ? 1.0 : 0.9;
 
@@ -30,7 +32,10 @@ export function calculateSupplyNeedsFromPopulation(population, severity = 'Mediu
 }
 
 export function sumSupplyObject(obj = {}) {
-  return SUPPLY_TYPES.reduce((sum, item) => sum + Math.max(0, Number(obj[item.key] || 0)), 0);
+  return SUPPLY_TYPES.reduce((sum, item) => {
+    const val = Number(obj?.[item.key] ?? 0);
+    return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+  }, 0);
 }
 
 /**
@@ -43,8 +48,10 @@ export function sumSupplyObject(obj = {}) {
 export function computePriorityScore(request, matchedDisaster) {
   const severityLabel = matchedDisaster?.severity || request.severity || 'Medium';
   const severityNorm = SEVERITY_VALUE_MAP[severityLabel] ?? 0.5;
-  const popNorm = clamp(Number(request.affectedPopulation || 0) / 8000, 0, 1);
-  const urgencyNorm = clamp(Number(request.urgency ?? matchedDisaster?.urgencyFactor ?? 0.6), 0, 1);
+  const rawPop = Number(request.affectedPopulation ?? 0);
+  const popNorm = clamp((Number.isFinite(rawPop) ? rawPop : 0) / 8000, 0, 1);
+  const rawUrgency = Number(request.urgency ?? matchedDisaster?.urgencyFactor ?? 0.6);
+  const urgencyNorm = clamp(Number.isFinite(rawUrgency) ? rawUrgency : 0.6, 0, 1);
 
   const requestedTotal = sumSupplyObject(request.requestedSupplies);
   const deliveredOrAllocated =
@@ -90,21 +97,25 @@ export function runDemandAssessmentAgent(input) {
     );
 
     const assessedRequests = input.requests.map((req) => {
-      if (!req.id || !Number.isFinite(req.affectedPopulation) || req.affectedPopulation < 0) {
-        throw new Error(`Invalid request payload for ${req.id || 'unknown'}.`);
+      const pop = Number(req?.affectedPopulation);
+      if (!req || !req.id || !Number.isFinite(pop) || pop < 0) {
+        throw new Error(`Invalid request payload for ${sanitizeText(req?.id, 32) || 'unknown'}.`);
       }
 
       const matchedDisaster = disasterMap.get(req.disasterId);
-      const effectiveSeverity = matchedDisaster?.severity || req.severity || 'Medium';
+      const rawSeverity = matchedDisaster?.severity || req.severity || 'Medium';
+      const effectiveSeverity = SEVERITY_VALUE_MAP[rawSeverity] ? rawSeverity : 'Medium';
 
       // Use explicit requestedSupplies if valid and non-zero; otherwise derive deterministically from population
       const hasExplicitSupplies = sumSupplyObject(req.requestedSupplies) > 0;
       const requestedSupplies = hasExplicitSupplies
         ? { ...req.requestedSupplies }
-        : calculateSupplyNeedsFromPopulation(req.affectedPopulation, effectiveSeverity);
+        : calculateSupplyNeedsFromPopulation(pop, effectiveSeverity);
 
       const enrichedReq = {
         ...req,
+        locationName: sanitizeText(req.locationName, 120) || 'Unnamed Relief Camp',
+        affectedPopulation: Math.round(pop),
         severity: effectiveSeverity,
         requestedSupplies,
       };
@@ -113,9 +124,10 @@ export function runDemandAssessmentAgent(input) {
 
       const shortages = {};
       SUPPLY_TYPES.forEach(({ key }) => {
-        const needed = Number(requestedSupplies[key] || 0);
+        const needed = Math.max(0, Number(requestedSupplies[key] || 0));
         const alreadyHave =
-          Number(req.allocatedSupplies?.[key] || 0) + Number(req.deliveredSupplies?.[key] || 0);
+          Math.max(0, Number(req.allocatedSupplies?.[key] || 0)) +
+          Math.max(0, Number(req.deliveredSupplies?.[key] || 0));
         shortages[key] = Math.max(0, needed - alreadyHave);
       });
 
@@ -136,7 +148,7 @@ export function runDemandAssessmentAgent(input) {
     });
 
     const totalRequiredSupplies = SUPPLY_TYPES.reduce((acc, { key }) => {
-      acc[key] = rankedRequests.reduce((s, r) => s + Number(r.requestedSupplies[key] || 0), 0);
+      acc[key] = rankedRequests.reduce((s, r) => s + Math.max(0, Number(r.requestedSupplies[key] || 0)), 0);
       return acc;
     }, {});
 
@@ -185,7 +197,7 @@ export function runDemandAssessmentAgent(input) {
       startedAt,
       inputSummary: 'Validation failed',
       output: null,
-      error: err.message,
+      error: sanitizeErrorMessage(err),
     });
   }
 }

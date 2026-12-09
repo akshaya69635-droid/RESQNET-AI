@@ -1,9 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Download, X } from 'lucide-react';
 import StatusBadge from './StatusBadge.jsx';
 import { formatTimestamp } from '../utils/geo.js';
+import { sanitizeFileName } from '../utils/sanitize.js';
 
 export default function ResponsePlanModal({ plan, onClose }) {
+  useEffect(() => {
+    if (!plan) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [plan, onClose]);
+
   if (!plan) return null;
 
   const handleDownloadJson = () => {
@@ -11,29 +21,40 @@ export default function ResponsePlanModal({ plan, onClose }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${plan.planId || 'resqnet-response-plan'}.json`;
+    a.download = `${sanitizeFileName(plan.planId, 'resqnet-response-plan')}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="response-plan-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="card-header">
           <div>
-            <h3 className="card-title" style={{ fontSize: 16 }}>
+            <h2 id="response-plan-title" className="card-title" style={{ fontSize: 16 }}>
               Autonomous Swarm Emergency Response Plan
-            </h3>
+            </h2>
             <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
               {plan.planId} · Generated {formatTimestamp(plan.generatedAt)} · Trigger: {plan.triggerReason}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-primary" onClick={handleDownloadJson}>
-              <Download size={13} /> Export JSON
+              <Download size={13} aria-hidden="true" /> Export JSON
             </button>
-            <button type="button" className="btn" onClick={onClose}>
-              <X size={14} />
+            <button
+              type="button"
+              className="btn"
+              onClick={onClose}
+              aria-label="Close response plan modal"
+            >
+              <X size={14} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -57,7 +78,7 @@ export default function ResponsePlanModal({ plan, onClose }) {
           </div>
         </div>
 
-        <h4 style={{ margin: '12px 0 8px', fontSize: 13 }}>Priority Emergency Queue</h4>
+        <h3 style={{ margin: '12px 0 8px', fontSize: 13 }}>Priority Emergency Queue</h3>
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -89,7 +110,7 @@ export default function ResponsePlanModal({ plan, onClose }) {
           </table>
         </div>
 
-        <h4 style={{ margin: '16px 0 8px', fontSize: 13 }}>Fleet Dispatch Manifest</h4>
+        <h3 style={{ margin: '16px 0 8px', fontSize: 13 }}>Fleet Dispatch Manifest</h3>
         {plan.dispatchManifest.length === 0 ? (
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
             No vehicles currently en route.
@@ -125,7 +146,7 @@ export default function ResponsePlanModal({ plan, onClose }) {
 
         {plan.weatherAdvisories.length > 0 && (
           <>
-            <h4 style={{ margin: '16px 0 8px', fontSize: 13 }}>High-Risk Weather Advisories</h4>
+            <h3 style={{ margin: '16px 0 8px', fontSize: 13 }}>High-Risk Weather Advisories</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {plan.weatherAdvisories.map((w) => (
                 <div key={w.zoneName} className="badge badge-high" style={{ padding: '6px 10px' }}>

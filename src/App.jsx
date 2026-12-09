@@ -17,6 +17,7 @@ import ResponsePlanModal from './components/ResponsePlanModal.jsx';
 
 import {
   advanceSimulationTick,
+  appendActivityLog,
   computeDashboardMetrics,
   createInitialState,
 } from './engine/simulationEngine.js';
@@ -29,6 +30,7 @@ import {
   loadPersistedState,
   savePersistedState,
 } from './utils/storage.js';
+import { isValidCoordinatePair, sanitizeText } from './utils/sanitize.js';
 
 const EXTRA_EMERGENCY_TEMPLATES = [
   {
@@ -69,11 +71,14 @@ const EXTRA_EMERGENCY_TEMPLATES = [
   },
 ];
 
+const VALID_SEVERITIES = new Set(['Critical', 'High', 'Medium', 'Low']);
+
 export default function App() {
   const [state, setState] = useState(() => loadPersistedState() || createInitialState());
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isOrchestrating, setIsOrchestrating] = useState(false);
   const [showPlanModal, setShowPlanModal] = useState(false);
+  const [srAnnouncement, setSrAnnouncement] = useState('');
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -88,8 +93,11 @@ export default function App() {
   const executeOrchestrator = useCallback(async (baseState, options = {}) => {
     setIsOrchestrating(true);
     try {
-      const { nextState } = await runSwarmOrchestrator(baseState, options);
+      const { nextState, orchestratorResponse } = await runSwarmOrchestrator(baseState, options);
       setState(nextState);
+      if (orchestratorResponse?.messages?.[0]?.summary) {
+        setSrAnnouncement(orchestratorResponse.messages[0].summary);
+      }
       return nextState;
     } finally {
       setIsOrchestrating(false);
@@ -123,6 +131,7 @@ export default function App() {
   const handleStartSimulation = async () => {
     const runningBase = { ...stateRef.current, simulationStatus: 'running' };
     setState(runningBase);
+    setSrAnnouncement('Emergency simulation started.');
     await executeOrchestrator(runningBase, {
       triggerReason: 'Simulation Started',
       useLiveWeatherApi: false,
@@ -133,42 +142,35 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       simulationStatus: 'paused',
-      activityLogs: [
-        {
-          id: `LOG-${Date.now()}-PAUSE`,
-          timestamp: new Date().toISOString(),
-          category: 'system',
-          agentName: 'System Kernel',
-          status: 'warning',
-          message: 'Simulation paused by operator.',
-        },
-        ...(prev.activityLogs || []),
-      ].slice(0, 150),
+      activityLogs: appendActivityLog(prev.activityLogs, {
+        category: 'system',
+        agentName: 'System Kernel',
+        status: 'warning',
+        message: 'Simulation paused by operator.',
+      }),
     }));
+    setSrAnnouncement('Simulation paused.');
   };
 
   const handleResumeSimulation = () => {
     setState((prev) => ({
       ...prev,
       simulationStatus: 'running',
-      activityLogs: [
-        {
-          id: `LOG-${Date.now()}-RESUME`,
-          timestamp: new Date().toISOString(),
-          category: 'system',
-          agentName: 'System Kernel',
-          status: 'success',
-          message: 'Simulation resumed by operator.',
-        },
-        ...(prev.activityLogs || []),
-      ].slice(0, 150),
+      activityLogs: appendActivityLog(prev.activityLogs, {
+        category: 'system',
+        agentName: 'System Kernel',
+        status: 'success',
+        message: 'Simulation resumed by operator.',
+      }),
     }));
+    setSrAnnouncement('Simulation resumed.');
   };
 
   const handleResetSimulation = async () => {
     clearPersistedState();
     const fresh = createInitialState();
     setState(fresh);
+    setSrAnnouncement('Scenario reset to initial Hyderabad flood baseline.');
     await executeOrchestrator(fresh, {
       triggerReason: 'Scenario Reset & Re-Initialization',
       useLiveWeatherApi: false,
@@ -177,21 +179,29 @@ export default function App() {
 
   const handleAddEmergencyRequest = async (customReq) => {
     const curr = stateRef.current;
+    const safeLocationName = sanitizeText(customReq.locationName, 100) || 'Emergency Sector';
+    const safeSeverity = VALID_SEVERITIES.has(customReq.severity) ? customReq.severity : 'Medium';
+    const safePop = Math.max(1, Math.min(500000, Math.round(Number(customReq.affectedPopulation || 100))));
+    const safeUrgency = Math.max(0, Math.min(1, Number(customReq.urgency ?? 0.7)));
+    const lat = Number(customReq.lat);
+    const lng = Number(customReq.lng);
+    if (!isValidCoordinatePair(lat, lng)) return;
+
     const newDisId = `DIS-HYD-${String(curr.disasters.length + 1).padStart(2, '0')}`;
     const newReqId = `REQ-${101 + curr.requests.length}`;
 
     const newDisaster = {
       id: newDisId,
-      name: `${customReq.locationName} Flood Alert`,
-      zone: customReq.zone || customReq.locationName,
+      name: `${safeLocationName} Flood Alert`,
+      zone: sanitizeText(customReq.zone || safeLocationName, 80),
       type: 'Flash Flood',
-      lat: customReq.lat,
-      lng: customReq.lng,
+      lat,
+      lng,
       nodeId: customReq.nodeId,
-      waterLevelM: customReq.waterLevelM || (customReq.severity === 'Critical' ? 3.0 : 2.1),
-      damageIndex: customReq.damageIndex || (customReq.severity === 'Critical' ? 0.85 : 0.65),
-      estimatedAffectedPop: customReq.affectedPopulation,
-      urgencyFactor: customReq.urgency,
+      waterLevelM: customReq.waterLevelM || (safeSeverity === 'Critical' ? 3.0 : 2.1),
+      damageIndex: customReq.damageIndex || (safeSeverity === 'Critical' ? 0.85 : 0.65),
+      estimatedAffectedPop: safePop,
+      urgencyFactor: safeUrgency,
       status: 'active',
       reportedAt: new Date().toISOString(),
       isSimulated: true,
@@ -201,16 +211,15 @@ export default function App() {
       id: newReqId,
       disasterId: newDisId,
       shelterId: `SHL-${curr.requests.length + 1}`,
-      locationName: customReq.locationName,
+      locationName: safeLocationName,
       nodeId: customReq.nodeId,
-      lat: customReq.lat,
-      lng: customReq.lng,
-      affectedPopulation: customReq.affectedPopulation,
-      severity: customReq.severity,
-      urgency: customReq.urgency,
+      lat,
+      lng,
+      affectedPopulation: safePop,
+      severity: safeSeverity,
+      urgency: safeUrgency,
       requestedSupplies:
-        customReq.requestedSupplies ||
-        calculateSupplyNeedsFromPopulation(customReq.affectedPopulation, customReq.severity),
+        customReq.requestedSupplies || calculateSupplyNeedsFromPopulation(safePop, safeSeverity),
       allocatedSupplies: { food: 0, water: 0, medicine: 0, firstAid: 0, rescue: 0 },
       deliveredSupplies: { food: 0, water: 0, medicine: 0, firstAid: 0, rescue: 0 },
       priorityScore: 0,
@@ -225,21 +234,16 @@ export default function App() {
       ...curr,
       disasters: [newDisaster, ...curr.disasters],
       requests: [newRequest, ...curr.requests],
-      activityLogs: [
-        {
-          id: `LOG-${Date.now()}-NEWREQ`,
-          timestamp: new Date().toISOString(),
-          category: 'event',
-          agentName: 'Disaster Monitoring Agent',
-          status: 'warning',
-          message: `New ${customReq.severity} emergency triggered at ${customReq.locationName} (${customReq.affectedPopulation.toLocaleString()} affected).`,
-        },
-        ...(curr.activityLogs || []),
-      ].slice(0, 150),
+      activityLogs: appendActivityLog(curr.activityLogs, {
+        category: 'event',
+        agentName: 'Disaster Monitoring Agent',
+        status: 'warning',
+        message: `New ${safeSeverity} emergency triggered at ${safeLocationName} (${safePop.toLocaleString()} affected).`,
+      }),
     };
 
     await executeOrchestrator(updatedBase, {
-      triggerReason: `New Emergency: ${newReqId} (${customReq.locationName})`,
+      triggerReason: `New Emergency: ${newReqId} (${safeLocationName})`,
       useLiveWeatherApi: false,
     });
   };
@@ -269,19 +273,14 @@ export default function App() {
     const updatedBase = {
       ...curr,
       roadEdges: nextEdges,
-      activityLogs: [
-        {
-          id: `LOG-${Date.now()}-ROAD`,
-          timestamp: new Date().toISOString(),
-          category: 'event',
-          agentName: 'Route Optimization Agent',
-          status: targetEdge.blocked ? 'warning' : 'success',
-          message: `Road ${targetEdge.roadName} (${targetEdge.id}) marked ${
-            targetEdge.blocked ? 'BLOCKED' : 'OPEN'
-          }. Triggering dynamic reroute.`,
-        },
-        ...(curr.activityLogs || []),
-      ].slice(0, 150),
+      activityLogs: appendActivityLog(curr.activityLogs, {
+        category: 'event',
+        agentName: 'Route Optimization Agent',
+        status: targetEdge.blocked ? 'warning' : 'success',
+        message: `Road ${targetEdge.roadName} (${targetEdge.id}) marked ${
+          targetEdge.blocked ? 'BLOCKED' : 'OPEN'
+        }. Triggering dynamic reroute.`,
+      }),
     };
 
     await executeOrchestrator(updatedBase, {
@@ -292,7 +291,6 @@ export default function App() {
 
   const handleSimulateRoadBlockage = async () => {
     const curr = stateRef.current;
-    // Prefer blocking an edge currently used by an active en_route vehicle so dynamic rerouting is immediately visible
     const activeEdgeIds = new Set();
     curr.vehicles.forEach((v) => {
       if (v.status === 'en_route' && v.assignedRoute?.edgeIds?.length) {
@@ -336,17 +334,12 @@ export default function App() {
     const updatedBase = {
       ...curr,
       weatherReports: nextWeather,
-      activityLogs: [
-        {
-          id: `LOG-${Date.now()}-WX`,
-          timestamp: new Date().toISOString(),
-          category: 'event',
-          agentName: 'Weather & Risk Analysis Agent',
-          status: 'warning',
-          message: 'Simulated severe storm escalation across Hyderabad zones. Recalculating safe routes & ETAs.',
-        },
-        ...(curr.activityLogs || []),
-      ].slice(0, 150),
+      activityLogs: appendActivityLog(curr.activityLogs, {
+        category: 'event',
+        agentName: 'Weather & Risk Analysis Agent',
+        status: 'warning',
+        message: 'Simulated severe storm escalation across Hyderabad zones. Recalculating safe routes & ETAs.',
+      }),
     };
 
     await executeOrchestrator(updatedBase, {
@@ -387,17 +380,12 @@ export default function App() {
     const updatedBase = {
       ...curr,
       warehouses: nextWarehouses,
-      activityLogs: [
-        {
-          id: `LOG-${Date.now()}-INV`,
-          timestamp: new Date().toISOString(),
-          category: 'event',
-          agentName: 'Inventory Management Agent',
-          status: 'success',
-          message: `Updated stock inventory for warehouse ${warehouseId}.`,
-        },
-        ...(curr.activityLogs || []),
-      ].slice(0, 150),
+      activityLogs: appendActivityLog(curr.activityLogs, {
+        category: 'event',
+        agentName: 'Inventory Management Agent',
+        status: 'success',
+        message: `Updated stock inventory for warehouse ${warehouseId}.`,
+      }),
     };
     await executeOrchestrator(updatedBase, {
       triggerReason: `Inventory Update (${warehouseId})`,
@@ -462,18 +450,14 @@ export default function App() {
       requests: prev.requests.map((r) =>
         r.id === req.id ? { ...r, assignedVehicleId: veh.id, status: 'en_route' } : r
       ),
-      activityLogs: [
-        {
-          id: `LOG-${Date.now()}-MAN`,
-          timestamp: new Date().toISOString(),
-          category: 'event',
-          agentName: 'Fleet Coordination Agent',
-          status: 'success',
-          message: `Manual dispatch: ${veh.name} assigned to ${req.id} (${req.locationName}).`,
-        },
-        ...(prev.activityLogs || []),
-      ].slice(0, 150),
+      activityLogs: appendActivityLog(prev.activityLogs, {
+        category: 'event',
+        agentName: 'Fleet Coordination Agent',
+        status: 'success',
+        message: `Manual dispatch: ${veh.name} assigned to ${req.id} (${req.locationName}).`,
+      }),
     }));
+    setSrAnnouncement(`Dispatched ${veh.name} to ${req.locationName}.`);
 
     return { ok: true };
   };
@@ -544,6 +528,14 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {srAnnouncement}
+      </div>
+
       <Sidebar activeTab={activeTab} onSelectTab={setActiveTab} metrics={metrics} />
 
       <div className="main-area">
@@ -562,7 +554,9 @@ export default function App() {
           onGenerateResponsePlan={handleGenerateResponsePlan}
         />
 
-        <main className="content-scroll">{renderModule()}</main>
+        <main id="main-content" tabIndex={-1} className="content-scroll">
+          {renderModule()}
+        </main>
       </div>
 
       {showPlanModal && (

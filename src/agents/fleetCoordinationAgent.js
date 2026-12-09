@@ -1,4 +1,5 @@
 import { haversineDistanceKm } from '../utils/geo.js';
+import { sanitizeErrorMessage } from '../utils/sanitize.js';
 import { SUPPLY_TYPES } from '../data/hyderabadScenario.js';
 import { findOptimalAndAlternativeRoutes } from './routeOptimizationAgent.js';
 import { createAgentMessage, createAgentResponse } from './agentBase.js';
@@ -7,18 +8,19 @@ export const AGENT_ID = 'AGENT-06';
 export const AGENT_NAME = 'Fleet Coordination Agent';
 
 function scaleCargoToCapacity(supplies, maxCapacity) {
-  const total = SUPPLY_TYPES.reduce((s, t) => s + Math.max(0, Number(supplies[t.key] || 0)), 0);
-  if (total <= maxCapacity || total === 0) {
+  const safeCap = Math.max(1, Number(maxCapacity || 1));
+  const total = SUPPLY_TYPES.reduce((s, t) => s + Math.max(0, Number(supplies?.[t.key] || 0)), 0);
+  if (total <= safeCap || total === 0) {
     return { carried: { ...supplies }, overflowUnits: 0, carriedTotal: total };
   }
-  const ratio = maxCapacity / total;
+  const ratio = safeCap / total;
   const carried = {};
   let running = 0;
   SUPPLY_TYPES.forEach(({ key }, idx) => {
     if (idx === SUPPLY_TYPES.length - 1) {
-      carried[key] = Math.max(0, maxCapacity - running);
+      carried[key] = Math.max(0, safeCap - running);
     } else {
-      const qty = Math.floor(Number(supplies[key] || 0) * ratio);
+      const qty = Math.floor(Math.max(0, Number(supplies?.[key] || 0)) * ratio);
       carried[key] = qty;
       running += qty;
     }
@@ -31,7 +33,7 @@ function scaleCargoToCapacity(supplies, maxCapacity) {
 }
 
 /**
- * Checks if a route's edges contain any currently blocked road or extreme risk (>85).
+ * Checks if a route's edges contain any currently blocked road or extreme risk.
  */
 function isRouteCompromised(route, edges, zoneRiskMap) {
   if (!route || !Array.isArray(route.edgeIds) || route.edgeIds.length === 0) return false;
@@ -47,7 +49,7 @@ function isRouteCompromised(route, edges, zoneRiskMap) {
 
 /**
  * Agent 6 execution function.
- * - Dynamically reroutes active en_route vehicles if a road blockage / weather hazard hits their route
+ * - Dynamically reroutes active en_route / blocked_hold vehicles when corridors change
  * - Assigns available vehicles to newly allocated shipments respecting strict capacity & no-double-assignment rules
  */
 export function runFleetCoordinationAgent(input) {
@@ -67,7 +69,6 @@ export function runFleetCoordinationAgent(input) {
       routeResults.map((r) => [`${r.warehouseId || ''}::${r.requestId || ''}`, r])
     );
 
-    // Clone vehicles and requests cleanly
     const updatedVehicles = input.vehicles.map((v) => ({
       ...v,
       cargo: v.cargo ? { ...v.cargo } : null,
@@ -77,12 +78,16 @@ export function runFleetCoordinationAgent(input) {
 
     const assignedVehicleIds = new Set(
       updatedVehicles
-        .filter((v) => v.status === 'assigned' || v.status === 'en_route')
+        .filter((v) => v.status === 'assigned' || v.status === 'en_route' || v.status === 'blocked_hold')
         .map((v) => v.id)
     );
     const assignedRequestIds = new Set(
       updatedVehicles
-        .filter((v) => (v.status === 'assigned' || v.status === 'en_route') && v.assignedRequestId)
+        .filter(
+          (v) =>
+            (v.status === 'assigned' || v.status === 'en_route' || v.status === 'blocked_hold') &&
+            v.assignedRequestId
+        )
         .map((v) => v.assignedRequestId)
     );
 
@@ -91,12 +96,16 @@ export function runFleetCoordinationAgent(input) {
     const capacityWarnings = [];
     const unreachableAlerts = [];
 
-    // 1. Dynamic Rerouting Check for active vehicles
+    // 1. Dynamic Rerouting Check for active & held vehicles
     updatedVehicles.forEach((veh) => {
-      if (veh.status !== 'en_route' && veh.status !== 'assigned') return;
+      if (veh.status !== 'en_route' && veh.status !== 'assigned' && veh.status !== 'blocked_hold') {
+        return;
+      }
       if (!veh.assignedRoute) return;
 
-      const compromised = isRouteCompromised(veh.assignedRoute, edges, zoneRiskMap);
+      const compromised =
+        veh.status === 'blocked_hold' || isRouteCompromised(veh.assignedRoute, edges, zoneRiskMap);
+
       if (compromised) {
         const currentWaypointNodeId =
           veh.assignedRoute.nodeIds?.[
@@ -121,12 +130,17 @@ export function runFleetCoordinationAgent(input) {
 
         if (reroute.feasible && reroute.selectedRoute) {
           const oldEta = veh.etaMinutes;
+          veh.status = 'en_route';
           veh.assignedRoute = reroute.selectedRoute;
           veh.etaMinutes = Math.max(
             2,
             Math.round((reroute.selectedRoute.distanceKm / Math.max(20, veh.speedKmh)) * 60)
           );
-          veh.progress = 0; // Reset progress on newly charted leg from current node
+          veh.progress = 0;
+          const matchedReq = requestMap.get(veh.assignedRequestId);
+          if (matchedReq && matchedReq.status === 'unreachable') {
+            matchedReq.status = 'en_route';
+          }
           reroutedEvents.push({
             vehicleId: veh.id,
             vehicleName: veh.name,
@@ -136,8 +150,11 @@ export function runFleetCoordinationAgent(input) {
             newEta: veh.etaMinutes,
           });
         } else {
-          // Route completely blocked -> hold vehicle & attempt reassignment if another unit can reach
           veh.status = 'blocked_hold';
+          const matchedReq = requestMap.get(veh.assignedRequestId);
+          if (matchedReq) {
+            matchedReq.status = 'unreachable';
+          }
           unreachableAlerts.push({
             vehicleId: veh.id,
             requestId: veh.assignedRequestId,
@@ -161,7 +178,6 @@ export function runFleetCoordinationAgent(input) {
         return;
       }
 
-      // Find route from warehouse -> destination
       const pairKey = `${alloc.warehouseId}::${alloc.requestId}`;
       let routeEval = routeByPair.get(pairKey);
       if (!routeEval) {
@@ -184,7 +200,7 @@ export function runFleetCoordinationAgent(input) {
         return;
       }
 
-      // Select best available vehicle: must NOT be already assigned, prefer sufficient capacity & close to warehouse
+      // Select best available vehicle: strictly 'available' and not already assigned
       const availablePool = updatedVehicles.filter(
         (v) => v.status === 'available' && !assignedVehicleIds.has(v.id)
       );
@@ -197,7 +213,6 @@ export function runFleetCoordinationAgent(input) {
       const whLat = warehouseNode?.lat ?? alloc.destinationLat;
       const whLng = warehouseNode?.lng ?? alloc.destinationLng;
 
-      // Rank available vehicles: fits capacity first, then closest to warehouse, then highest capacity
       const rankedVehicles = [...availablePool].sort((a, b) => {
         const aFits = a.capacity >= alloc.totalUnits ? 1 : 0;
         const bFits = b.capacity >= alloc.totalUnits ? 1 : 0;
@@ -233,7 +248,6 @@ export function runFleetCoordinationAgent(input) {
         Math.round(((route.distanceKm / speed) * 60 * weatherSlowdown) || route.etaMinutes)
       );
 
-      // Lock vehicle & mark en_route (no double assignment)
       assignedVehicleIds.add(chosen.id);
       assignedRequestIds.add(req.id);
 
@@ -244,7 +258,7 @@ export function runFleetCoordinationAgent(input) {
       chosen.assignedDestinationName = req.locationName;
       chosen.assignedRoute = route;
       chosen.etaMinutes = computedEta;
-      chosen.progress = 0.05; // Departing depot
+      chosen.progress = 0.05;
       chosen.cargo = carried;
       chosen.cargoUnits = carriedTotal;
       chosen.currentNodeId = alloc.warehouseNodeId;
@@ -315,7 +329,7 @@ export function runFleetCoordinationAgent(input) {
       startedAt,
       inputSummary: 'Fleet coordination failed',
       output: null,
-      error: err.message,
+      error: sanitizeErrorMessage(err),
     });
   }
 }

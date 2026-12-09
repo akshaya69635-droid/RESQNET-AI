@@ -1,15 +1,36 @@
 import assert from 'node:assert/strict';
-import { createInitialState, advanceSimulationTick, computeDashboardMetrics } from '../src/engine/simulationEngine.js';
+import {
+  advanceSimulationTick,
+  appendActivityLog,
+  computeDashboardMetrics,
+  createInitialState,
+} from '../src/engine/simulationEngine.js';
 import { runDisasterMonitoringAgent } from '../src/agents/disasterMonitoringAgent.js';
 import { runDemandAssessmentAgent } from '../src/agents/demandAssessmentAgent.js';
 import { runInventoryManagementAgent } from '../src/agents/inventoryManagementAgent.js';
 import { runWeatherRiskAgent } from '../src/agents/weatherRiskAgent.js';
-import { findOptimalAndAlternativeRoutes, runRouteOptimizationAgent } from '../src/agents/routeOptimizationAgent.js';
+import {
+  findOptimalAndAlternativeRoutes,
+  runRouteOptimizationAgent,
+} from '../src/agents/routeOptimizationAgent.js';
 import { runFleetCoordinationAgent } from '../src/agents/fleetCoordinationAgent.js';
 import { runSwarmOrchestrator } from '../src/agents/swarmOrchestratorAgent.js';
+import {
+  safeJsonParse,
+  sanitizeErrorMessage,
+  sanitizeFileName,
+  sanitizeText,
+  validateExternalHttpsUrl,
+} from '../src/utils/sanitize.js';
+import {
+  clearPersistedState,
+  loadPersistedState,
+  savePersistedState,
+  validatePersistedState,
+} from '../src/utils/storage.js';
 
 async function runTests() {
-  console.log('Running RESQNET AI Engine & Multi-Agent Verification Suite...\n');
+  console.log('Running RESQNET AI Comprehensive Verification Suite...\n');
 
   // 1. Disaster Monitoring Agent
   const baseState = createInitialState();
@@ -98,7 +119,7 @@ async function runTests() {
   assert.ok(unreachableEval.reason.includes('Unreachable'));
   console.log('[PASS] 6. Unreachable destination handling');
 
-  // 7. Weather & Risk Agent (Simulated Fallback)
+  // 7. Weather & Risk Agent (Simulated Scenario)
   const res4 = await runWeatherRiskAgent({
     useLiveApi: false,
     currentWeather: baseState.weatherReports,
@@ -175,7 +196,125 @@ async function runTests() {
   assert.ok(metrics.successfulDeliveries >= 1, 'Deliveries should complete during simulation ticks');
   console.log('[PASS] 11. Simulation tick progression & delivery completion');
 
-  console.log('\nALL 11 VERIFICATION SUITES PASSED SUCCESSFULLY.');
+  // 12. Invalid Inputs & Graceful Agent Error Handling
+  assert.equal(runDisasterMonitoringAgent({ disasters: null }).status, 'error');
+  assert.equal(runDisasterMonitoringAgent({ disasters: [{ id: 'BAD', lat: 999, lng: 78 }] }).status, 'error');
+  assert.equal(runDemandAssessmentAgent({ requests: [{ id: 'BAD', affectedPopulation: -5 }] }).status, 'error');
+  assert.equal(runInventoryManagementAgent({ rankedRequests: null, warehouses: [] }).status, 'error');
+  assert.equal(runRouteOptimizationAgent({ nodes: null, edges: null }).status, 'error');
+  assert.equal(runFleetCoordinationAgent({ vehicles: null, requests: [] }).status, 'error');
+  const orchErr = await runSwarmOrchestrator(null);
+  assert.equal(orchErr.orchestratorResponse.status, 'error');
+  console.log('[PASS] 12. Invalid inputs & graceful failure handling across all agents');
+
+  // 13. Open-Meteo API Failure & Untrusted URL Blocking -> Simulated Fallback
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error('Simulated network failure https://api.open-meteo.com/v1/forecast?secret=1');
+  };
+  try {
+    const apiFailRes = await runWeatherRiskAgent({
+      useLiveApi: true,
+      currentWeather: baseState.weatherReports,
+    });
+    assert.equal(apiFailRes.output.apiFallbackUsed, true);
+    assert.ok(apiFailRes.output.weatherReports[0].source.includes('Simulated Fallback'));
+    assert.ok(!apiFailRes.output.weatherReports[0].source.includes('secret=1'), 'Raw URLs must be stripped');
+
+    const untrustedHostRes = await runWeatherRiskAgent({
+      useLiveApi: true,
+      customApiUrl: 'https://evil.example.com/weather',
+      currentWeather: baseState.weatherReports,
+    });
+    assert.equal(untrustedHostRes.output.apiFallbackUsed, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  console.log('[PASS] 13. Open-Meteo API failure fallback & untrusted URL blocking');
+
+  // 14. Security Sanitization & Prototype Pollution Protection
+  const xssAttempt = '<img src=x onerror=alert(1)>Malakpet <script>evil()</script>Camp';
+  const cleaned = sanitizeText(xssAttempt);
+  assert.ok(!cleaned.includes('<') && !cleaned.includes('>'));
+  assert.equal(cleaned, 'Malakpet evil()Camp');
+  assert.equal(sanitizeFileName('../../etc/passwd?a=1'), 'etcpasswda1');
+  assert.throws(() => validateExternalHttpsUrl('http://api.open-meteo.com/v1/forecast', ['api.open-meteo.com']));
+  assert.throws(() => validateExternalHttpsUrl('https://evil.com/x', ['api.open-meteo.com']));
+  assert.ok(validateExternalHttpsUrl('https://api.open-meteo.com/v1/forecast', ['api.open-meteo.com']).startsWith('https://'));
+  const polluted = safeJsonParse('{"ok":1,"__proto__":{"polluted":true}}');
+  assert.equal({}.polluted, undefined);
+  assert.equal(polluted.ok, 1);
+  assert.ok(!sanitizeErrorMessage(new Error('Fail at https://internal.local/x?token=abc')).includes('token=abc'));
+  console.log('[PASS] 14. XSS sanitization, URL allowlist & prototype pollution protection');
+
+  // 15. LocalStorage Persistence & Tamper Rejection
+  const mockStore = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (mockStore.has(k) ? mockStore.get(k) : null),
+      setItem: (k, v) => mockStore.set(k, String(v)),
+      removeItem: (k) => mockStore.delete(k),
+    },
+  };
+  try {
+    assert.equal(savePersistedState(orchestratedState), true);
+    const loaded = loadPersistedState();
+    assert.ok(loaded && loaded.warehouses.length === 3);
+    assert.equal(validatePersistedState({ disasters: [] }), null, 'Empty required arrays must be rejected');
+    mockStore.set('resqnet_ai_state_v1', '{bad-json');
+    assert.equal(loadPersistedState(), null, 'Corrupted JSON must safely return null');
+    clearPersistedState();
+    assert.equal(loadPersistedState(), null);
+  } finally {
+    delete globalThis.window;
+  }
+  console.log('[PASS] 15. LocalStorage persistence, schema validation & tamper rejection');
+
+  // 16. Recovery from blocked_hold when roads reopen
+  const targetVeh = orchestratedState.vehicles.find((v) => v.status === 'en_route');
+  const destNodeId = targetVeh.assignedRoute.nodeIds[targetVeh.assignedRoute.nodeIds.length - 1];
+  const isolatedState = {
+    ...orchestratedState,
+    roadEdges: orchestratedState.roadEdges.map((e) =>
+      e.from === destNodeId || e.to === destNodeId ? { ...e, blocked: true } : e
+    ),
+  };
+  const { nextState: heldState } = await runSwarmOrchestrator(isolatedState, {
+    triggerReason: 'Total Corridor Isolation',
+    rerouteOnly: true,
+  });
+  const heldVeh = heldState.vehicles.find((v) => v.id === targetVeh.id);
+  assert.equal(heldVeh.status, 'blocked_hold');
+
+  const reopenedState = {
+    ...heldState,
+    roadEdges: orchestratedState.roadEdges,
+  };
+  const { nextState: recoveredState } = await runSwarmOrchestrator(reopenedState, {
+    triggerReason: 'Corridor Reopened',
+    rerouteOnly: true,
+  });
+  const recoveredVeh = recoveredState.vehicles.find((v) => v.id === targetVeh.id);
+  assert.equal(recoveredVeh.status, 'en_route', 'Held vehicle must automatically resume when corridor reopens');
+  console.log('[PASS] 16. Dynamic recovery from blocked_hold when corridor reopens');
+
+  // 17. Dashboard Metrics Conservation & Log Helper
+  const baseMetrics = computeDashboardMetrics(orchestratedState);
+  assert.equal(
+    baseMetrics.suppliesRequired,
+    baseMetrics.suppliesAllocated + baseMetrics.unfulfilledDemand,
+    'Supply conservation invariant must hold'
+  );
+  const nextLogs = appendActivityLog(baseState.activityLogs, {
+    category: 'event',
+    agentName: 'Test Runner',
+    status: 'success',
+    message: '<script>xss</script>Verified log entry',
+  });
+  assert.ok(!nextLogs[0].message.includes('<script>'));
+  console.log('[PASS] 17. Dashboard metrics conservation invariant & sanitized logging');
+
+  console.log('\nALL 17 VERIFICATION SUITES PASSED SUCCESSFULLY.');
 }
 
 runTests().catch((err) => {

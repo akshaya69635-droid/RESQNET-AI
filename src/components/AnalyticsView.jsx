@@ -105,22 +105,22 @@ export default function AnalyticsView({ state }) {
 
   return (
     <div>
-      <div className="card" style={{ marginBottom: 14 }}>
+      <section className="card" style={{ marginBottom: 14 }} aria-labelledby="analytics-overview-heading">
         <div className="card-header">
           <div>
-            <h3 className="card-title">
-              <BarChart3 size={16} style={{ color: 'var(--cyan)' }} />
+            <h2 id="analytics-overview-heading" className="card-title">
+              <BarChart3 size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
               Live Operational Analytics &amp; Supply Chain Telemetry
-            </h3>
+            </h2>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
               All 6 charts update dynamically from live agent outputs, warehouse inventory, fleet assignments, and route calculations.
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       <div className="grid-2">
-        <div className="card">
+        <section className="card" aria-label="Emergency Priority Distribution Chart">
           <div className="card-header">
             <h3 className="card-title">1. Emergency Priority Distribution</h3>
           </div>
@@ -128,11 +128,11 @@ export default function AnalyticsView({ state }) {
             <ResponsiveContainer>
               <BarChart data={priorityData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
-                <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={12} />
+                <XAxis dataKey="name" stroke="#cbd5e1" fontSize={12} />
+                <YAxis domain={[0, 100]} stroke="#cbd5e1" fontSize={12} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Bar dataKey="priority" name="Priority Score" fill="#06b6d4" radius={[4, 4, 0, 0]}>
-                  {priorityData.map((entry, idx) => (
+                  {priorityData.map((entry) => (
                     <Cell
                       key={entry.name}
                       fill={
@@ -148,9 +148,9 @@ export default function AnalyticsView({ state }) {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-label="Supply Allocation Chart">
           <div className="card-header">
             <h3 className="card-title">2. Supply Allocation (Required vs Allocated vs Delivered)</h3>
           </div>
@@ -158,8 +158,8 @@ export default function AnalyticsView({ state }) {
             <ResponsiveContainer>
               <BarChart data={supplyAllocationData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} />
+                <XAxis dataKey="name" stroke="#cbd5e1" fontSize={12} />
+                <YAxis stroke="#cbd5e1" fontSize={12} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Legend />
                 <Bar dataKey="required" name="Required" fill="#64748b" />
@@ -168,9 +168,9 @@ export default function AnalyticsView({ state }) {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-label="Warehouse Remaining Stock Chart">
           <div className="card-header">
             <h3 className="card-title">3. Warehouse Remaining Stock</h3>
           </div>
@@ -178,8 +178,8 @@ export default function AnalyticsView({ state }) {
             <ResponsiveContainer>
               <BarChart data={warehouseStockData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} />
+                <XAxis dataKey="name" stroke="#cbd5e1" fontSize={12} />
+                <YAxis stroke="#cbd5e1" fontSize={12} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Legend />
                 <Bar dataKey="food" name="Food" fill="#06b6d4" />
@@ -189,9 +189,9 @@ export default function AnalyticsView({ state }) {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-label="Fleet Capacity vs Active Load Chart">
           <div className="card-header">
             <h3 className="card-title">4. Fleet Capacity vs Active Load</h3>
           </div>
@@ -199,18 +199,18 @@ export default function AnalyticsView({ state }) {
             <ResponsiveContainer>
               <BarChart data={fleetUtilData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} />
+                <XAxis dataKey="name" stroke="#cbd5e1" fontSize={12} />
+                <YAxis stroke="#cbd5e1" fontSize={12} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Legend />
-                <Bar dataKey="capacity" name="Max Capacity" fill="#1e293b" />
+                <Bar dataKey="capacity" name="Max Capacity" fill="#334155" />
                 <Bar dataKey="loaded" name="Loaded Cargo" fill="#06b6d4" />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-label="Delivery and Request Status Chart">
           <div className="card-header">
             <h3 className="card-title">5. Delivery &amp; Request Status Breakdown</h3>
           </div>
@@ -234,9 +234,9 @@ export default function AnalyticsView({ state }) {
               </PieChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-label="Route Risk Comparison Chart">
           <div className="card-header">
             <h3 className="card-title">6. Route Risk Comparison (Normalized Score / 100)</h3>
           </div>
@@ -244,15 +244,15 @@ export default function AnalyticsView({ state }) {
             <ResponsiveContainer>
               <BarChart data={routeRiskData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
-                <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={12} />
+                <XAxis dataKey="name" stroke="#cbd5e1" fontSize={12} />
+                <YAxis domain={[0, 100]} stroke="#cbd5e1" fontSize={12} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Legend />
                 <Bar dataKey="risk" name="Corridor Risk Score" fill="#f59e0b" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

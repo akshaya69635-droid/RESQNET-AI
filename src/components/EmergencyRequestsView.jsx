@@ -6,13 +6,13 @@ import { sumSupplyObject } from '../agents/demandAssessmentAgent.js';
 
 export default function EmergencyRequestsView({ state }) {
   return (
-    <div className="card">
+    <section className="card" aria-labelledby="emergency-requests-heading">
       <div className="card-header">
         <div>
-          <h3 className="card-title">
-            <ClipboardList size={16} style={{ color: 'var(--cyan)' }} />
+          <h2 id="emergency-requests-heading" className="card-title">
+            <ClipboardList size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
             Emergency Relief Requests Lifecycle
-          </h3>
+          </h2>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
             Real-time tracking of requested, allocated, delivered, and unfulfilled supply quantities across all Hyderabad sectors.
           </div>
@@ -78,6 +78,6 @@ export default function EmergencyRequestsView({ state }) {
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
   );
 }

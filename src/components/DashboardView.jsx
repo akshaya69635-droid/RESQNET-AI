@@ -32,14 +32,14 @@ export default function DashboardView({ state, metrics, onNavigate }) {
 
   return (
     <div>
-      <div className="kpi-grid">
+      <section className="kpi-grid" aria-label="Operational Key Performance Indicators">
         {kpis.map((item) => {
           const Icon = item.icon;
           return (
             <div key={item.label} className="kpi-card">
               <div className="kpi-label">
                 <span>{item.label}</span>
-                <Icon size={13} style={{ color: item.color }} />
+                <Icon size={13} style={{ color: item.color }} aria-hidden="true" />
               </div>
               <div className="kpi-value mono" style={{ color: item.color }}>
                 {item.value}
@@ -47,25 +47,25 @@ export default function DashboardView({ state, metrics, onNavigate }) {
             </div>
           );
         })}
-      </div>
+      </section>
 
       <div className="grid-2" style={{ marginBottom: 14 }}>
-        <div className="card">
+        <section className="card" aria-labelledby="dash-map-heading">
           <div className="card-header">
-            <h3 className="card-title">Live Tactical Map Preview</h3>
+            <h2 id="dash-map-heading" className="card-title">Live Tactical Map Preview</h2>
             <button type="button" className="btn btn-primary" onClick={() => onNavigate('map')}>
               Full Map View
             </button>
           </div>
           <DisasterMapView state={state} compact />
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-labelledby="dash-swarm-heading">
           <div className="card-header">
-            <h3 className="card-title">
-              <Bot size={16} style={{ color: 'var(--cyan)' }} />
+            <h2 id="dash-swarm-heading" className="card-title">
+              <Bot size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
               7-Agent Autonomous Swarm Status
-            </h3>
+            </h2>
             <button type="button" className="btn" onClick={() => onNavigate('agents')}>
               Inspect Swarm
             </button>
@@ -105,13 +105,13 @@ export default function DashboardView({ state, metrics, onNavigate }) {
               ))
             )}
           </div>
-        </div>
+        </section>
       </div>
 
       <div className="grid-2">
-        <div className="card">
+        <section className="card" aria-labelledby="dash-priority-heading">
           <div className="card-header">
-            <h3 className="card-title">Priority Emergency Queue</h3>
+            <h2 id="dash-priority-heading" className="card-title">Priority Emergency Queue</h2>
             <button type="button" className="btn" onClick={() => onNavigate('demand')}>
               Priority Breakdown
             </button>
@@ -144,11 +144,11 @@ export default function DashboardView({ state, metrics, onNavigate }) {
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-labelledby="dash-activity-heading">
           <div className="card-header">
-            <h3 className="card-title">Recent Swarm Activity Feed</h3>
+            <h2 id="dash-activity-heading" className="card-title">Recent Swarm Activity Feed</h2>
             <button type="button" className="btn" onClick={() => onNavigate('logs')}>
               All Logs
             </button>
@@ -179,7 +179,7 @@ export default function DashboardView({ state, metrics, onNavigate }) {
               </div>
             ))}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

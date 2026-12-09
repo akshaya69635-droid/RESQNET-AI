@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import { AlertTriangle, PlusCircle } from 'lucide-react';
 import StatusBadge from './StatusBadge.jsx';
 import { formatNumber } from '../utils/geo.js';
+import { sanitizeText } from '../utils/sanitize.js';
 import { calculateSupplyNeedsFromPopulation } from '../agents/demandAssessmentAgent.js';
+
+const VALID_SEVERITIES = new Set(['Critical', 'High', 'Medium', 'Low']);
 
 export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
   const [selectedNodeId, setSelectedNodeId] = useState(state.roadNodes[5]?.id || 'NODE-TOLICHOWKI');
@@ -14,10 +17,12 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const cleanedName = sanitizeText(locationName, 100);
     const popNum = Number(population);
     const urgNum = Number(urgency);
-    if (!locationName.trim()) {
-      setFormError('Location / shelter name is required.');
+
+    if (cleanedName.length < 2) {
+      setFormError('Location / shelter name must be at least 2 valid characters.');
       return;
     }
     if (!Number.isFinite(popNum) || popNum <= 0 || popNum > 500000) {
@@ -28,16 +33,22 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
       setFormError('Urgency must be between 0.0 and 1.0.');
       return;
     }
+    const safeSeverity = VALID_SEVERITIES.has(severity) ? severity : 'Medium';
+    const node = state.roadNodes.find((n) => n.id === selectedNodeId);
+    if (!node) {
+      setFormError('Selected road sector is invalid.');
+      return;
+    }
+
     setFormError('');
-    const node = state.roadNodes.find((n) => n.id === selectedNodeId) || state.roadNodes[0];
-    const requestedSupplies = calculateSupplyNeedsFromPopulation(popNum, severity);
+    const requestedSupplies = calculateSupplyNeedsFromPopulation(popNum, safeSeverity);
     onAddEmergencyRequest({
-      locationName: locationName.trim(),
+      locationName: cleanedName,
       nodeId: node.id,
       lat: node.lat,
       lng: node.lng,
       affectedPopulation: Math.round(popNum),
-      severity,
+      severity: safeSeverity,
       urgency: urgNum,
       requestedSupplies,
     });
@@ -46,13 +57,13 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
 
   return (
     <div>
-      <div className="card" style={{ marginBottom: 14 }}>
+      <section className="card" style={{ marginBottom: 14 }} aria-labelledby="demand-ranking-heading">
         <div className="card-header">
           <div>
-            <h3 className="card-title">
-              <AlertTriangle size={16} style={{ color: 'var(--orange)' }} />
+            <h2 id="demand-ranking-heading" className="card-title">
+              <AlertTriangle size={16} style={{ color: 'var(--orange)' }} aria-hidden="true" />
               Transparent Priority Scoring &amp; Supply Demand Ranking
-            </h3>
+            </h2>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
               Weighted Formula: Severity (35%) + Affected Population (25%) + Urgency Factor (20%) + Supply Deficit Ratio (20%) = Score / 100
             </div>
@@ -108,30 +119,37 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card" aria-labelledby="custom-emergency-heading">
         <div className="card-header">
-          <h3 className="card-title">
-            <PlusCircle size={16} style={{ color: 'var(--cyan)' }} />
+          <h2 id="custom-emergency-heading" className="card-title">
+            <PlusCircle size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
             Trigger Custom Emergency Request (Auto-Assessed by Swarm)
-          </h3>
+          </h2>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="form-grid">
             <div>
-              <label className="field-label">Location / Relief Camp Name</label>
+              <label htmlFor="req-location-name" className="field-label">
+                Location / Relief Camp Name
+              </label>
               <input
+                id="req-location-name"
                 className="input"
                 style={{ width: '100%' }}
+                maxLength={100}
                 placeholder="e.g., Kukatpally Relief Camp"
                 value={locationName}
                 onChange={(e) => setLocationName(e.target.value)}
               />
             </div>
             <div>
-              <label className="field-label">Road Graph Sector</label>
+              <label htmlFor="req-sector-node" className="field-label">
+                Road Graph Sector
+              </label>
               <select
+                id="req-sector-node"
                 className="select"
                 style={{ width: '100%' }}
                 value={selectedNodeId}
@@ -147,8 +165,11 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
               </select>
             </div>
             <div>
-              <label className="field-label">Affected Population</label>
+              <label htmlFor="req-population" className="field-label">
+                Affected Population
+              </label>
               <input
+                id="req-population"
                 type="number"
                 className="input"
                 style={{ width: '100%' }}
@@ -159,8 +180,11 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
               />
             </div>
             <div>
-              <label className="field-label">Severity</label>
+              <label htmlFor="req-severity" className="field-label">
+                Severity
+              </label>
               <select
+                id="req-severity"
                 className="select"
                 style={{ width: '100%' }}
                 value={severity}
@@ -173,8 +197,11 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
               </select>
             </div>
             <div>
-              <label className="field-label">Urgency (0.0 – 1.0)</label>
+              <label htmlFor="req-urgency" className="field-label">
+                Urgency (0.0 – 1.0)
+              </label>
               <input
+                id="req-urgency"
                 type="number"
                 step="0.05"
                 min="0"
@@ -188,17 +215,19 @@ export default function DemandAssessmentView({ state, onAddEmergencyRequest }) {
           </div>
 
           {formError && (
-            <div style={{ color: '#fca5a5', fontSize: 12, marginTop: 8 }}>{formError}</div>
+            <div role="alert" style={{ color: '#fecaca', fontSize: 12.5, marginTop: 8 }}>
+              {formError}
+            </div>
           )}
 
           <div style={{ marginTop: 12 }}>
             <button type="submit" className="btn btn-primary">
-              <PlusCircle size={13} />
+              <PlusCircle size={13} aria-hidden="true" />
               Dispatch Emergency &amp; Run Swarm Allocation
             </button>
           </div>
         </form>
-      </div>
+      </section>
     </div>
   );
 }

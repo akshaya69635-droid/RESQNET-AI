@@ -1,4 +1,9 @@
 import { clamp } from '../utils/geo.js';
+import {
+  isValidCoordinatePair,
+  sanitizeErrorMessage,
+  sanitizeText,
+} from '../utils/sanitize.js';
 import { createAgentMessage, createAgentResponse } from './agentBase.js';
 
 export const AGENT_ID = 'AGENT-01';
@@ -19,10 +24,15 @@ const SEVERITY_THRESHOLDS = [
  * - Urgency factor (0..1 -> 10 pts)
  */
 export function classifyDisasterSeverity(disaster) {
-  const waterScore = clamp((Number(disaster.waterLevelM || 0) / 4.0) * 35, 0, 35);
-  const damageScore = clamp(Number(disaster.damageIndex || 0) * 35, 0, 35);
-  const popScore = clamp((Number(disaster.estimatedAffectedPop || 0) / 20000) * 20, 0, 20);
-  const urgencyScore = clamp(Number(disaster.urgencyFactor || 0.5) * 10, 0, 10);
+  const waterVal = Number(disaster?.waterLevelM ?? 0);
+  const damageVal = Number(disaster?.damageIndex ?? 0);
+  const popVal = Number(disaster?.estimatedAffectedPop ?? 0);
+  const urgencyVal = Number(disaster?.urgencyFactor ?? 0.5);
+
+  const waterScore = clamp(((Number.isFinite(waterVal) ? waterVal : 0) / 4.0) * 35, 0, 35);
+  const damageScore = clamp((Number.isFinite(damageVal) ? damageVal : 0) * 35, 0, 35);
+  const popScore = clamp(((Number.isFinite(popVal) ? popVal : 0) / 20000) * 20, 0, 20);
+  const urgencyScore = clamp((Number.isFinite(urgencyVal) ? urgencyVal : 0.5) * 10, 0, 10);
 
   const severityScore = Number((waterScore + damageScore + popScore + urgencyScore).toFixed(1));
   const match = SEVERITY_THRESHOLDS.find((t) => severityScore >= t.min) || SEVERITY_THRESHOLDS[3];
@@ -51,12 +61,18 @@ export function runDisasterMonitoringAgent(input) {
 
     const activeDisasters = input.disasters.filter((d) => d && d.status !== 'resolved');
     const assessedDisasters = activeDisasters.map((d) => {
-      if (!Number.isFinite(d.lat) || !Number.isFinite(d.lng)) {
-        throw new Error(`Disaster ${d.id || 'unknown'} has invalid coordinates.`);
+      const lat = Number(d.lat);
+      const lng = Number(d.lng);
+      if (!isValidCoordinatePair(lat, lng)) {
+        throw new Error(`Disaster ${sanitizeText(d.id, 32) || 'unknown'} has invalid coordinates.`);
       }
       const classification = classifyDisasterSeverity(d);
       return {
         ...d,
+        name: sanitizeText(d.name, 100) || 'Unnamed Disaster Event',
+        zone: sanitizeText(d.zone, 80) || 'Unspecified Sector',
+        lat,
+        lng,
         severityScore: classification.severityScore,
         severity: classification.severity,
         severityBreakdown: classification.breakdown,
@@ -125,7 +141,7 @@ export function runDisasterMonitoringAgent(input) {
       startedAt,
       inputSummary: 'Validation failed',
       output: null,
-      error: err.message,
+      error: sanitizeErrorMessage(err),
     });
   }
 }

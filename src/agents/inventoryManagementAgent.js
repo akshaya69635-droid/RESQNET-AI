@@ -1,4 +1,5 @@
 import { haversineDistanceKm } from '../utils/geo.js';
+import { createUniqueId, sanitizeErrorMessage } from '../utils/sanitize.js';
 import { SUPPLY_TYPES } from '../data/hyderabadScenario.js';
 import { sumSupplyObject } from './demandAssessmentAgent.js';
 import { createAgentMessage, createAgentResponse } from './agentBase.js';
@@ -15,8 +16,8 @@ function cloneWarehouses(warehouses) {
 
 /**
  * Scores a warehouse for a specific request using:
- * - Stock coverage ratio (0..1, weight 60%)
- * - Proximity bonus (inverse distance, weight 40%)
+ * - Stock coverage ratio (0..1, weight 65%)
+ * - Proximity bonus (inverse distance, weight 35%)
  */
 function scoreWarehouseCandidate(warehouse, remainingNeed, request) {
   let totalNeeded = 0;
@@ -45,7 +46,7 @@ function scoreWarehouseCandidate(warehouse, remainingNeed, request) {
 
 /**
  * Agent 3 execution function.
- * @param {{ rankedRequests: Array, warehouses: Array, existingAllocations?: Array }} input
+ * @param {{ rankedRequests: Array, warehouses: Array }} input
  */
 export function runInventoryManagementAgent(input) {
   const startedAt = Date.now();
@@ -59,9 +60,7 @@ export function runInventoryManagementAgent(input) {
     updatedWarehouses.forEach((wh) => {
       SUPPLY_TYPES.forEach(({ key }) => {
         const val = Number(wh.inventory[key] ?? 0);
-        if (!Number.isFinite(val) || val < 0) {
-          wh.inventory[key] = 0;
-        }
+        wh.inventory[key] = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
       });
     });
 
@@ -70,6 +69,10 @@ export function runInventoryManagementAgent(input) {
     const processedRequestIds = new Set();
 
     const updatedRequests = input.rankedRequests.map((req) => {
+      if (!req || !req.id) {
+        throw new Error('Encountered malformed request without ID.');
+      }
+
       // Guard: prevent duplicate allocations within the same cycle or on already fulfilled/en-route/delivered requests
       if (processedRequestIds.has(req.id)) {
         return req;
@@ -157,7 +160,7 @@ export function runInventoryManagementAgent(input) {
           }
 
           newAllocations.push({
-            id: `ALLOC-${req.id}-${wh.id}-${Date.now()}`,
+            id: createUniqueId(`ALLOC-${req.id}-${wh.id}`),
             requestId: req.id,
             locationName: req.locationName,
             destinationNodeId: req.nodeId,
@@ -194,7 +197,6 @@ export function runInventoryManagementAgent(input) {
       }
 
       if (unfulfilledUnits > 0) {
-        // Recommend any warehouse that still holds partial stock or nearest depot for restock
         const nearestHub = [...updatedWarehouses].sort(
           (a, b) =>
             haversineDistanceKm(a.lat, a.lng, req.lat, req.lng) -
@@ -278,7 +280,7 @@ export function runInventoryManagementAgent(input) {
       startedAt,
       inputSummary: 'Validation failed',
       output: null,
-      error: err.message,
+      error: sanitizeErrorMessage(err),
     });
   }
 }

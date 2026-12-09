@@ -1,9 +1,16 @@
 import { clamp } from '../utils/geo.js';
+import {
+  isValidCoordinatePair,
+  sanitizeErrorMessage,
+  validateExternalHttpsUrl,
+} from '../utils/sanitize.js';
 import { INITIAL_WEATHER_DATA, WEATHER_ZONES } from '../data/hyderabadScenario.js';
 import { createAgentMessage, createAgentResponse } from './agentBase.js';
 
 export const AGENT_ID = 'AGENT-04';
 export const AGENT_NAME = 'Weather & Risk Analysis Agent';
+
+const ALLOWED_WEATHER_HOSTS = ['api.open-meteo.com'];
 
 const WMO_DESCRIPTIONS = {
   0: 'Clear Sky',
@@ -29,10 +36,14 @@ const WMO_DESCRIPTIONS = {
  * Deterministic weather risk score (0-100) from precipitation, wind speed, and WMO weather code.
  */
 export function calculateWeatherRiskScore({ precipitationMm = 0, windSpeedKmh = 0, weatherCode = 0 }) {
-  const rainScore = clamp((Number(precipitationMm) / 50) * 55, 0, 55);
-  const windScore = clamp((Number(windSpeedKmh) / 60) * 25, 0, 25);
+  const rainVal = Number.isFinite(Number(precipitationMm)) ? Math.max(0, Number(precipitationMm)) : 0;
+  const windVal = Number.isFinite(Number(windSpeedKmh)) ? Math.max(0, Number(windSpeedKmh)) : 0;
+  const codeVal = Number.isFinite(Number(weatherCode)) ? Number(weatherCode) : 0;
+
+  const rainScore = clamp((rainVal / 50) * 55, 0, 55);
+  const windScore = clamp((windVal / 60) * 25, 0, 25);
   const codePenalty =
-    weatherCode >= 95 ? 20 : weatherCode >= 80 ? 15 : weatherCode >= 63 ? 12 : weatherCode >= 51 ? 6 : 2;
+    codeVal >= 95 ? 20 : codeVal >= 80 ? 15 : codeVal >= 63 ? 12 : codeVal >= 51 ? 6 : 2;
 
   const riskScore = Number(clamp(rainScore + windScore + codePenalty, 0, 100).toFixed(1));
   const riskLevel =
@@ -42,26 +53,39 @@ export function calculateWeatherRiskScore({ precipitationMm = 0, windSpeedKmh = 
 }
 
 /**
- * Fetches live Open-Meteo data for Hyderabad weather zones with deterministic fallback.
- * @param {{ zones?: Array, useLiveApi?: boolean, currentWeather?: Array, scenarioPreset?: string }} input
+ * Fetches live Open-Meteo data for Hyderabad weather zones with URL validation & deterministic fallback.
+ * @param {{ zones?: Array, useLiveApi?: boolean, currentWeather?: Array, customApiUrl?: string }} input
  */
 export async function runWeatherRiskAgent(input = {}) {
   const startedAt = Date.now();
   try {
     const zones = Array.isArray(input.zones) && input.zones.length > 0 ? input.zones : WEATHER_ZONES;
+    zones.forEach((z) => {
+      if (!isValidCoordinatePair(Number(z.lat), Number(z.lng))) {
+        throw new Error(`Weather zone ${z.id || 'unknown'} has invalid coordinates.`);
+      }
+    });
+
     const useLiveApi = Boolean(input.useLiveApi);
     let weatherReports = [];
     let apiFallbackUsed = false;
 
     if (useLiveApi && typeof fetch === 'function') {
       try {
-        const lats = zones.map((z) => z.lat).join(',');
-        const lngs = zones.map((z) => z.lng).join(',');
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&current=precipitation,rain,wind_speed_10m,weather_code&timezone=Asia%2FKolkata`;
+        const lats = zones.map((z) => Number(z.lat).toFixed(4)).join(',');
+        const lngs = zones.map((z) => Number(z.lng).toFixed(4)).join(',');
+        const candidateUrl =
+          input.customApiUrl ||
+          `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lats)}&longitude=${encodeURIComponent(lngs)}&current=precipitation,rain,wind_speed_10m,weather_code&timezone=Asia%2FKolkata`;
+
+        const validatedUrl = validateExternalHttpsUrl(candidateUrl, ALLOWED_WEATHER_HOSTS);
 
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 5000);
-        const res = await fetch(url, { signal: controller.signal });
+        const res = await fetch(validatedUrl, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
         clearTimeout(timer);
 
         if (!res.ok) {
@@ -69,13 +93,21 @@ export async function runWeatherRiskAgent(input = {}) {
         }
         const raw = await res.json();
         const items = Array.isArray(raw) ? raw : [raw];
+        if (items.length === 0 || typeof items[0]?.current !== 'object') {
+          throw new Error('Malformed Open-Meteo telemetry payload.');
+        }
 
         weatherReports = zones.map((zone, idx) => {
           const item = items[idx] || items[0];
           const current = item?.current || {};
-          const precipitationMm = Number(current.precipitation ?? current.rain ?? 0);
-          const windSpeedKmh = Number(current.wind_speed_10m ?? 12);
-          const weatherCode = Number(current.weather_code ?? 61);
+          const rawRain = Number(current.precipitation ?? current.rain ?? 0);
+          const rawWind = Number(current.wind_speed_10m ?? 12);
+          const rawCode = Number(current.weather_code ?? 61);
+
+          const precipitationMm = Number.isFinite(rawRain) ? Math.max(0, rawRain) : 0;
+          const windSpeedKmh = Number.isFinite(rawWind) ? Math.max(0, rawWind) : 12;
+          const weatherCode = Number.isFinite(rawCode) ? rawCode : 61;
+
           const { riskScore, riskLevel } = calculateWeatherRiskScore({
             precipitationMm,
             windSpeedKmh,
@@ -99,6 +131,7 @@ export async function runWeatherRiskAgent(input = {}) {
         });
       } catch (apiErr) {
         apiFallbackUsed = true;
+        const safeReason = sanitizeErrorMessage(apiErr, 'API unavailable');
         const baseList =
           Array.isArray(input.currentWeather) && input.currentWeather.length > 0
             ? input.currentWeather
@@ -110,7 +143,7 @@ export async function runWeatherRiskAgent(input = {}) {
             ...w,
             riskScore,
             riskLevel,
-            source: `Simulated Fallback (${apiErr.message})`,
+            source: `Simulated Fallback (${safeReason})`,
             updatedAt: new Date().toISOString(),
           };
         });
@@ -139,9 +172,8 @@ export async function runWeatherRiskAgent(input = {}) {
       fromAgent: AGENT_NAME,
       toAgent: 'Route Optimization Agent',
       type: 'WEATHER_RISK_UPDATE',
-      summary: `${weatherReports.length} zones analyzed (${dangerousZones.length} high/critical risk).${
-        apiFallbackUsed ? ' Open-Meteo unavailable; using clearly labelled simulated fallback.' : ''
-      }`,
+      summary: `${weatherReports.length} zones analyzed (${dangerousZones.length} high/critical risk).${apiFallbackUsed ? ' Open-Meteo unavailable; using clearly labelled simulated fallback.' : ''
+        }`,
       payload: {
         dangerousZoneIds: dangerousZones.map((z) => z.zoneId),
         zoneRiskMap,
@@ -178,7 +210,7 @@ export async function runWeatherRiskAgent(input = {}) {
       startedAt,
       inputSummary: 'Weather processing error',
       output: null,
-      error: err.message,
+      error: sanitizeErrorMessage(err),
     });
   }
 }

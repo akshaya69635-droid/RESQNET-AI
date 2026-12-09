@@ -11,12 +11,12 @@ export default function DeliveryTrackingView({ state }) {
 
   return (
     <div>
-      <div className="card" style={{ marginBottom: 14 }}>
+      <section className="card" style={{ marginBottom: 14 }} aria-labelledby="active-deliveries-heading">
         <div className="card-header">
-          <h3 className="card-title">
-            <Navigation size={16} style={{ color: 'var(--cyan)' }} />
+          <h2 id="active-deliveries-heading" className="card-title">
+            <Navigation size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
             Active In-Transit Relief Shipments
-          </h3>
+          </h2>
           <span className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             {activeDeliveries.length} active convoys
           </span>
@@ -61,7 +61,14 @@ export default function DeliveryTrackingView({ state }) {
                         ETA: {veh.etaMinutes} min · {veh.assignedRoute?.distanceKm || 0} km
                       </span>
                     </div>
-                    <div className="progress-track">
+                    <div
+                      className="progress-track"
+                      role="progressbar"
+                      aria-label={`${veh.name} shipment progress`}
+                      aria-valuenow={pct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
                       <div className="progress-fill" style={{ width: `${pct}%` }} />
                     </div>
                   </div>
@@ -76,14 +83,14 @@ export default function DeliveryTrackingView({ state }) {
             })}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card" aria-labelledby="completed-deliveries-heading">
         <div className="card-header">
-          <h3 className="card-title">
-            <PackageCheck size={16} style={{ color: 'var(--green)' }} />
+          <h2 id="completed-deliveries-heading" className="card-title">
+            <PackageCheck size={16} style={{ color: 'var(--green)' }} aria-hidden="true" />
             Completed Delivery Confirmations
-          </h3>
+          </h2>
           <span className="mono" style={{ fontSize: 12, color: 'var(--green)' }}>
             {completedDeliveries.length} delivered
           </span>
@@ -122,7 +129,7 @@ export default function DeliveryTrackingView({ state }) {
                     <td className="mono" style={{ fontSize: 11.5 }}>{formatTimestamp(del.completedAt)}</td>
                     <td>
                       <span className="badge badge-success">
-                        <CheckCircle2 size={11} /> Delivered
+                        <CheckCircle2 size={11} aria-hidden="true" /> Delivered
                       </span>
                     </td>
                   </tr>
@@ -131,7 +138,7 @@ export default function DeliveryTrackingView({ state }) {
             </table>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

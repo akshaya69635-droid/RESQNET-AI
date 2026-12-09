@@ -13,25 +13,26 @@ export default function ActivityLogsView({ state }) {
   const categories = ['all', 'orchestrator', 'agent', 'delivery', 'event', 'system', 'error'];
 
   return (
-    <div className="card">
+    <section className="card" aria-labelledby="activity-logs-heading">
       <div className="card-header">
         <div>
-          <h3 className="card-title">
-            <Activity size={16} style={{ color: 'var(--cyan)' }} />
+          <h2 id="activity-logs-heading" className="card-title">
+            <Activity size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
             System &amp; Autonomous Agent Audit Logs
-          </h3>
+          </h2>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
             Real-time chronological record of agent executions, dynamic rerouting events, weather updates, and deliveries.
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Log Category Filter">
           {categories.map((cat) => (
             <button
               key={cat}
               type="button"
               className={`btn ${filterCategory === cat ? 'btn-primary' : ''}`}
               style={{ padding: '4px 9px', fontSize: 11.5, textTransform: 'capitalize' }}
+              aria-pressed={filterCategory === cat}
               onClick={() => setFilterCategory(cat)}
             >
               {cat}
@@ -70,6 +71,6 @@ export default function ActivityLogsView({ state }) {
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
   );
 }

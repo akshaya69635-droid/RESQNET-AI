@@ -4,25 +4,65 @@ import { Layers, MapPin, ShieldAlert } from 'lucide-react';
 import StatusBadge from './StatusBadge.jsx';
 import { formatNumber } from '../utils/geo.js';
 
-function makeMarkerIcon(color, label, shape = 'circle', pulse = false) {
-  const borderRadius = shape === 'square' ? '6px' : shape === 'diamond' ? '4px' : '999px';
-  const transform = shape === 'diamond' ? 'rotate(45deg)' : 'none';
-  const innerTransform = shape === 'diamond' ? 'rotate(-45deg)' : 'none';
+/**
+ * Builds a DOM element safely using textContent (no raw HTML interpolation / XSS risk).
+ */
+function buildSafePopupNode(title, lines, note) {
+  const root = document.createElement('div');
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  root.appendChild(heading);
+
+  lines.forEach((line) => {
+    root.appendChild(document.createElement('br'));
+    const span = document.createElement('span');
+    span.textContent = line;
+    root.appendChild(span);
+  });
+
+  if (note) {
+    root.appendChild(document.createElement('br'));
+    const em = document.createElement('em');
+    em.textContent = note;
+    root.appendChild(em);
+  }
+  return root;
+}
+
+const ALLOWED_MARKER_SYMBOLS = new Set(['!', 'W', 'S', 'V']);
+
+function makeMarkerIcon(color, symbol, shape = 'circle', pulse = false) {
+  const safeSymbol = ALLOWED_MARKER_SYMBOLS.has(symbol) ? symbol : '?';
+  const safeColor = /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#94a3b8';
+
+  const outer = document.createElement('div');
+  outer.style.width = '26px';
+  outer.style.height = '26px';
+  outer.style.borderRadius = shape === 'square' ? '6px' : shape === 'diamond' ? '4px' : '999px';
+  outer.style.background = safeColor;
+  outer.style.border = '2px solid #070d19';
+  outer.style.boxShadow = `0 0 0 2px ${safeColor}66, 0 4px 10px rgba(0,0,0,0.6)`;
+  outer.style.display = 'flex';
+  outer.style.alignItems = 'center';
+  outer.style.justifyContent = 'center';
+  outer.style.color = '#070d19';
+  outer.style.fontWeight = '800';
+  outer.style.fontSize = '11px';
+  outer.style.transform = shape === 'diamond' ? 'rotate(45deg)' : 'none';
+  if (pulse) {
+    outer.style.animation = 'pulseAnim 1.4s infinite';
+  }
+
+  const inner = document.createElement('span');
+  inner.style.transform = shape === 'diamond' ? 'rotate(-45deg)' : 'none';
+  inner.textContent = safeSymbol;
+  outer.appendChild(inner);
+
   return L.divIcon({
     className: 'resqnet-map-icon',
     iconSize: [28, 28],
     iconAnchor: [14, 14],
-    html: `<div style="
-      width: 26px; height: 26px;
-      border-radius: ${borderRadius};
-      background: ${color};
-      border: 2px solid #070d19;
-      box-shadow: 0 0 0 2px ${color}66, 0 4px 10px rgba(0,0,0,0.6);
-      display: flex; align-items: center; justify-content: center;
-      color: #070d19; font-weight: 800; font-size: 11px;
-      transform: ${transform};
-      ${pulse ? 'animation: pulseAnim 1.4s infinite;' : ''}
-    "><span style="transform:${innerTransform}">${label}</span></div>`,
+    html: outer.outerHTML,
   });
 }
 
@@ -77,7 +117,6 @@ export default function DisasterMapView({
 
     const nodeMap = new Map((state.roadNodes || []).map((n) => [n.id, n]));
 
-    // 1. Road Network Edges (open vs blocked)
     if (visibleLayers.roads) {
       (state.roadEdges || []).forEach((edge) => {
         const from = nodeMap.get(edge.from);
@@ -105,7 +144,6 @@ export default function DisasterMapView({
       });
     }
 
-    // 2. Optimized Active Vehicle Routes
     if (visibleLayers.routes) {
       (state.vehicles || []).forEach((veh) => {
         if ((veh.status === 'en_route' || veh.status === 'assigned') && veh.assignedRoute?.waypoints?.length) {
@@ -116,14 +154,13 @@ export default function DisasterMapView({
             opacity: 0.92,
           });
           routeLine.bindTooltip(
-            `Optimized Route: ${veh.name} → ${veh.assignedDestinationName} (${veh.assignedRoute.distanceKm} km, Risk ${veh.assignedRoute.avgRiskScore})`
+            `Optimized Route: ${veh.name} -> ${veh.assignedDestinationName} (${veh.assignedRoute.distanceKm} km, Risk ${veh.assignedRoute.avgRiskScore})`
           );
           routeLine.addTo(group);
         }
       });
     }
 
-    // 3. Disaster Locations
     if (visibleLayers.disasters) {
       (state.disasters || []).forEach((dis) => {
         const color =
@@ -142,44 +179,59 @@ export default function DisasterMapView({
 
         const marker = L.marker([dis.lat, dis.lng], {
           icon: makeMarkerIcon(color, '!', 'circle', dis.severity === 'Critical'),
+          title: dis.name,
         });
         marker.on('click', () => setSelectedItem({ kind: 'disaster', data: dis }));
         marker.bindPopup(
-          `<b>${dis.name}</b><br/>Severity: ${dis.severity || 'Assessed'}<br/>Affected: ${formatNumber(dis.estimatedAffectedPop)}<br/><i>Simulated Disaster Zone</i>`
+          buildSafePopupNode(
+            dis.name,
+            [
+              `Severity: ${dis.severity || 'Assessed'}`,
+              `Affected: ${formatNumber(dis.estimatedAffectedPop)}`,
+            ],
+            'Simulated Disaster Zone'
+          )
         );
         marker.addTo(group);
       });
     }
 
-    // 4. Warehouses
     if (visibleLayers.warehouses) {
       (state.warehouses || []).forEach((wh) => {
         const marker = L.marker([wh.lat, wh.lng], {
           icon: makeMarkerIcon('#06b6d4', 'W', 'square'),
+          title: wh.name,
         });
         marker.on('click', () => setSelectedItem({ kind: 'warehouse', data: wh }));
         marker.bindPopup(
-          `<b>${wh.name}</b><br/>Food: ${formatNumber(wh.inventory.food)} | Water: ${formatNumber(wh.inventory.water)}<br/><i>Simulated Depot</i>`
+          buildSafePopupNode(
+            wh.name,
+            [`Food: ${formatNumber(wh.inventory.food)} | Water: ${formatNumber(wh.inventory.water)}`],
+            'Simulated Depot'
+          )
         );
         marker.addTo(group);
       });
     }
 
-    // 5. Emergency Shelters / Delivery Destinations
     if (visibleLayers.shelters) {
       (state.shelters || []).forEach((sh) => {
         const marker = L.marker([sh.lat, sh.lng], {
           icon: makeMarkerIcon('#10b981', 'S', 'diamond'),
+          title: sh.name,
         });
         marker.on('click', () => setSelectedItem({ kind: 'shelter', data: sh }));
         marker.bindPopup(
-          `<b>${sh.name}</b><br/>Occupancy: ${formatNumber(sh.currentOccupancy)} / ${formatNumber(sh.capacityPop)}<br/><i>Simulated Shelter</i>`
+          buildSafePopupNode(
+            sh.name,
+            [`Occupancy: ${formatNumber(sh.currentOccupancy)} / ${formatNumber(sh.capacityPop)}`],
+            'Simulated Shelter'
+          )
         );
         marker.addTo(group);
       });
     }
 
-    // 6. Fleet Vehicles
     if (visibleLayers.vehicles) {
       (state.vehicles || []).forEach((veh) => {
         const color =
@@ -190,12 +242,20 @@ export default function DisasterMapView({
               : '#94a3b8';
         const marker = L.marker([veh.lat, veh.lng], {
           icon: makeMarkerIcon(color, 'V', 'circle', veh.status === 'en_route'),
+          title: veh.name,
         });
         marker.on('click', () => setSelectedItem({ kind: 'vehicle', data: veh }));
         marker.bindPopup(
-          `<b>${veh.name}</b> (${veh.type})<br/>Status: ${veh.status}<br/>${
-            veh.assignedDestinationName ? `Dest: ${veh.assignedDestinationName} (ETA ${veh.etaMinutes}m)` : 'Standby'
-          }<br/><i>Simulated Vehicle Telemetry</i>`
+          buildSafePopupNode(
+            `${veh.name} (${veh.type})`,
+            [
+              `Status: ${veh.status}`,
+              veh.assignedDestinationName
+                ? `Dest: ${veh.assignedDestinationName} (ETA ${veh.etaMinutes}m)`
+                : 'Standby',
+            ],
+            'Simulated Vehicle Telemetry'
+          )
         );
         marker.addTo(group);
       });
@@ -209,23 +269,27 @@ export default function DisasterMapView({
   return (
     <div>
       {!compact && (
-        <div className="alert-banner" style={{ borderColor: 'rgba(6,182,212,0.35)', background: 'rgba(6,182,212,0.08)', color: '#a5f3fc' }}>
+        <div
+          className="alert-banner"
+          style={{ borderColor: 'rgba(6,182,212,0.35)', background: 'rgba(6,182,212,0.08)', color: '#a5f3fc' }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <MapPin size={15} />
+            <MapPin size={15} aria-hidden="true" />
             <span>
               <strong>Live Operational Map (Hyderabad Flood Scenario):</strong> All disaster zones, depots, shelters, and vehicle movements are <strong>simulated telemetry</strong> overlaid on OpenStreetMap. Click any marker or road corridor for details.
             </span>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Map Layer Toggles">
             {Object.entries(visibleLayers).map(([k, on]) => (
               <button
                 key={k}
                 type="button"
                 className={`btn ${on ? 'btn-primary' : ''}`}
                 style={{ padding: '3px 8px', fontSize: 11, textTransform: 'capitalize' }}
+                aria-pressed={on}
                 onClick={() => toggleLayer(k)}
               >
-                <Layers size={11} />
+                <Layers size={11} aria-hidden="true" />
                 {k}
               </button>
             ))}
@@ -237,6 +301,8 @@ export default function DisasterMapView({
         <div className="card" style={{ padding: 10 }}>
           <div
             ref={mapContainerRef}
+            role="region"
+            aria-label="Hyderabad Live Disaster Operations Map"
             style={{ width: '100%', height: compact ? 340 : 540, borderRadius: 8 }}
           />
           <div
@@ -249,19 +315,19 @@ export default function DisasterMapView({
               color: 'var(--text-secondary)',
             }}
           >
-            <span><strong style={{ color: '#ef4444' }}>●</strong> Disaster Zone</span>
-            <span><strong style={{ color: '#06b6d4' }}>■</strong> Warehouse Depot</span>
-            <span><strong style={{ color: '#10b981' }}>◆</strong> Emergency Shelter</span>
-            <span><strong style={{ color: '#3b82f6' }}>●</strong> En-Route Vehicle</span>
-            <span><strong style={{ color: '#06b6d4' }}>━━</strong> Optimized Route</span>
-            <span><strong style={{ color: '#ef4444' }}>╌╌</strong> Blocked Road</span>
+            <span><strong style={{ color: '#ef4444' }} aria-hidden="true">●</strong> Disaster Zone</span>
+            <span><strong style={{ color: '#06b6d4' }} aria-hidden="true">■</strong> Warehouse Depot</span>
+            <span><strong style={{ color: '#10b981' }} aria-hidden="true">◆</strong> Emergency Shelter</span>
+            <span><strong style={{ color: '#3b82f6' }} aria-hidden="true">●</strong> En-Route Vehicle</span>
+            <span><strong style={{ color: '#06b6d4' }} aria-hidden="true">━━</strong> Optimized Route</span>
+            <span><strong style={{ color: '#ef4444' }} aria-hidden="true">╌╌</strong> Blocked Road</span>
           </div>
         </div>
 
         {!compact && (
           <div className="card">
             <div className="card-header">
-              <h3 className="card-title">Selected Entity Telemetry</h3>
+              <h2 className="card-title">Selected Entity Telemetry</h2>
               {selectedItem && <StatusBadge value={selectedItem.kind} />}
             </div>
 
@@ -283,7 +349,7 @@ export default function DisasterMapView({
                   />
                 </div>
                 {selectedItem.data.blockReason && (
-                  <div style={{ color: '#fca5a5', fontSize: 12 }}>Reason: {selectedItem.data.blockReason}</div>
+                  <div style={{ color: '#fecaca', fontSize: 12 }}>Reason: {selectedItem.data.blockReason}</div>
                 )}
                 {onToggleRoadBlock && (
                   <button
@@ -298,7 +364,7 @@ export default function DisasterMapView({
                       );
                     }}
                   >
-                    <ShieldAlert size={13} />
+                    <ShieldAlert size={13} aria-hidden="true" />
                     {selectedItem.data.blocked ? 'Reopen Road & Reroute' : 'Block Road & Reroute'}
                   </button>
                 )}

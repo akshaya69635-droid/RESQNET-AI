@@ -10,7 +10,23 @@ import {
   SUPPLY_TYPES,
 } from '../data/hyderabadScenario.js';
 import { interpolateAlongPath } from '../utils/geo.js';
+import { createUniqueId, sanitizeText } from '../utils/sanitize.js';
 import { sumSupplyObject } from '../agents/demandAssessmentAgent.js';
+
+/**
+ * Appends a bounded activity log entry cleanly without duplication across callers.
+ */
+export function appendActivityLog(existingLogs, { category = 'system', agentName = 'System Kernel', status = 'success', message }) {
+  const entry = {
+    id: createUniqueId('LOG'),
+    timestamp: new Date().toISOString(),
+    category,
+    agentName: sanitizeText(agentName, 64),
+    status,
+    message: sanitizeText(message, 240),
+  };
+  return [entry, ...(Array.isArray(existingLogs) ? existingLogs : [])].slice(0, 150);
+}
 
 /**
  * Creates a clean, deep-cloned initial application state for the Hyderabad flood scenario.
@@ -89,11 +105,10 @@ export function advanceSimulationTick(state, tickMinutes = 2.5) {
       nextProgress >= 1 ? 0 : Math.max(1, Math.round(remainingDist / speedKmPerMin));
 
     if (nextProgress >= 1) {
-      // Delivery completed
       const req = reqMap.get(veh.assignedRequestId);
       if (req && veh.cargo) {
         SUPPLY_TYPES.forEach(({ key }) => {
-          const deliveredQty = Number(veh.cargo[key] || 0);
+          const deliveredQty = Math.max(0, Number(veh.cargo[key] || 0));
           req.deliveredSupplies[key] = Number(req.deliveredSupplies[key] || 0) + deliveredQty;
           req.allocatedSupplies[key] = Math.max(
             0,
@@ -111,7 +126,7 @@ export function advanceSimulationTick(state, tickMinutes = 2.5) {
         veh.assignedRoute.nodeIds?.[veh.assignedRoute.nodeIds.length - 1] || veh.currentNodeId;
 
       newDeliveries.unshift({
-        id: `DEL-${Date.now()}-${veh.id}`,
+        id: createUniqueId('DEL'),
         vehicleId: veh.id,
         vehicleName: veh.name,
         requestId: veh.assignedRequestId,
@@ -124,7 +139,7 @@ export function advanceSimulationTick(state, tickMinutes = 2.5) {
       });
 
       newLogs.push({
-        id: `LOG-DEL-${Date.now()}-${veh.id}`,
+        id: createUniqueId('LOG-DEL'),
         timestamp: new Date().toISOString(),
         category: 'delivery',
         agentName: 'Fleet Coordination Agent',

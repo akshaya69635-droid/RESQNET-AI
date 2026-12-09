@@ -1,3 +1,4 @@
+import { createUniqueId, sanitizeErrorMessage, sanitizeText } from '../utils/sanitize.js';
 import { createAgentMessage, createAgentResponse } from './agentBase.js';
 import { runDisasterMonitoringAgent } from './disasterMonitoringAgent.js';
 import { runDemandAssessmentAgent } from './demandAssessmentAgent.js';
@@ -28,9 +29,9 @@ function buildResponsePlan({
   const unreachableRoutes = computedRoutes.filter((r) => !r.feasible);
 
   return {
-    planId: `PLAN-${Date.now()}`,
+    planId: createUniqueId('PLAN'),
     generatedAt: new Date().toISOString(),
-    triggerReason,
+    triggerReason: sanitizeText(triggerReason, 120),
     summary: {
       activeDisasters: disasters.length,
       criticalEmergencies: criticalEmergencies.length,
@@ -80,11 +81,11 @@ function buildResponsePlan({
  */
 export async function runSwarmOrchestrator(state, options = {}) {
   const startedAt = Date.now();
-  const triggerReason = options.triggerReason || 'Full Autonomous Swarm Cycle';
+  const triggerReason = sanitizeText(options.triggerReason || 'Full Autonomous Swarm Cycle', 120);
   const useLiveWeatherApi = Boolean(options.useLiveWeatherApi);
   const rerouteOnly = Boolean(options.rerouteOnly);
 
-  const agentSnapshots = { ...(state.agentSnapshots || {}) };
+  const agentSnapshots = { ...(state?.agentSnapshots || {}) };
   const collectedMessages = [];
   const executionLogs = [];
 
@@ -94,7 +95,7 @@ export async function runSwarmOrchestrator(state, options = {}) {
       collectedMessages.push(...response.messages);
     }
     executionLogs.push({
-      id: `LOG-${Date.now()}-${response.agentId}`,
+      id: createUniqueId(`LOG-${response.agentId}`),
       timestamp: response.timestamp,
       category: response.status === 'error' ? 'error' : 'agent',
       agentName: response.agentName,
@@ -107,13 +108,16 @@ export async function runSwarmOrchestrator(state, options = {}) {
   };
 
   try {
+    if (!state || typeof state !== 'object') {
+      throw new Error('Invalid state payload provided to Swarm Orchestrator.');
+    }
+
     let assessedDisasters = state.disasters || [];
     let rankedRequests = state.requests || [];
     let updatedWarehouses = state.warehouses || [];
     let newAllocations = [];
     let alternativeRecommendations = state.alternativeRecommendations || [];
 
-    // Stage 1-3: Disaster -> Demand -> Inventory (skipped if rerouteOnly)
     if (!rerouteOnly) {
       // AGENT 1: Disaster Monitoring
       const res1 = runDisasterMonitoringAgent({ disasters: state.disasters });
@@ -153,13 +157,12 @@ export async function runSwarmOrchestrator(state, options = {}) {
     });
     recordAgent(res4);
     const weatherReports =
-      res4.status !== 'error' && res4.output ? res4.output.weatherReports : state.weatherReports;
+      res4.status !== 'error' && res4.output ? res4.output.weatherReports : state.weatherReports || [];
     const zoneRiskMap =
       res4.status !== 'error' && res4.output
         ? res4.output.zoneRiskMap
-        : Object.fromEntries((weatherReports || []).map((w) => [w.zoneId, w.riskScore]));
+        : Object.fromEntries(weatherReports.map((w) => [w.zoneId, w.riskScore]));
 
-    // Build routePairs for Agent 5 (for newly allocated shipments + active vehicles + baseline warehouse->shelter paths)
     const routePairs = [];
     const seenPairs = new Set();
 
@@ -182,14 +185,16 @@ export async function runSwarmOrchestrator(state, options = {}) {
     });
 
     (state.vehicles || []).forEach((v) => {
-      if ((v.status === 'en_route' || v.status === 'assigned') && v.assignedRoute?.nodeIds?.length) {
+      if (
+        (v.status === 'en_route' || v.status === 'assigned' || v.status === 'blocked_hold') &&
+        v.assignedRoute?.nodeIds?.length
+      ) {
         const destNodeId = v.assignedRoute.nodeIds[v.assignedRoute.nodeIds.length - 1];
         const startNodeId = v.currentNodeId || v.assignedRoute.nodeIds[0];
         addPair(v.assignedWarehouseId, startNodeId, v.assignedRequestId, destNodeId);
       }
     });
 
-    // Also evaluate baseline primary corridors for analytics visibility
     if (routePairs.length === 0) {
       rankedRequests.forEach((req) => {
         const wh = updatedWarehouses.find((w) => w.id === req.assignedWarehouseId) || updatedWarehouses[0];
@@ -223,11 +228,10 @@ export async function runSwarmOrchestrator(state, options = {}) {
     recordAgent(res6);
 
     const updatedVehicles =
-      res6.status !== 'error' && res6.output ? res6.output.updatedVehicles : state.vehicles;
+      res6.status !== 'error' && res6.output ? res6.output.updatedVehicles : state.vehicles || [];
     const finalRequests =
       res6.status !== 'error' && res6.output ? res6.output.updatedRequests : rankedRequests;
 
-    // Combine historical allocations with newly generated batches
     const allAllocations = [...(state.allocations || []), ...newAllocations].slice(-60);
 
     const responsePlan = buildResponsePlan({
@@ -265,7 +269,7 @@ export async function runSwarmOrchestrator(state, options = {}) {
     agentSnapshots[AGENT_ID] = orchestratorResponse;
     collectedMessages.push(orchestratorMessage);
     executionLogs.push({
-      id: `LOG-${Date.now()}-${AGENT_ID}`,
+      id: createUniqueId(`LOG-${AGENT_ID}`),
       timestamp: orchestratorResponse.timestamp,
       category: 'orchestrator',
       agentName: AGENT_NAME,
@@ -293,6 +297,7 @@ export async function runSwarmOrchestrator(state, options = {}) {
       orchestratorResponse,
     };
   } catch (err) {
+    const safeMsg = sanitizeErrorMessage(err);
     const failedResponse = createAgentResponse({
       agentId: AGENT_ID,
       agentName: AGENT_NAME,
@@ -301,23 +306,23 @@ export async function runSwarmOrchestrator(state, options = {}) {
       startedAt,
       inputSummary: `Trigger: ${triggerReason}`,
       output: null,
-      error: err.message,
+      error: safeMsg,
     });
     agentSnapshots[AGENT_ID] = failedResponse;
     return {
       nextState: {
-        ...state,
+        ...(state || {}),
         agentSnapshots,
         activityLogs: [
           {
-            id: `LOG-${Date.now()}-ERR`,
+            id: createUniqueId('LOG-ERR'),
             timestamp: failedResponse.timestamp,
             category: 'error',
             agentName: AGENT_NAME,
             status: 'error',
-            message: `Orchestration failed: ${err.message}`,
+            message: `Orchestration failed: ${safeMsg}`,
           },
-          ...(state.activityLogs || []),
+          ...(state?.activityLogs || []),
         ].slice(0, 150),
       },
       orchestratorResponse: failedResponse,

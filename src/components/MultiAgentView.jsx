@@ -56,13 +56,13 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
 
   return (
     <div>
-      <div className="card" style={{ marginBottom: 14 }}>
+      <section className="card" style={{ marginBottom: 14 }} aria-labelledby="swarm-agents-heading">
         <div className="card-header">
           <div>
-            <h3 className="card-title">
-              <Bot size={16} style={{ color: 'var(--cyan)' }} />
+            <h2 id="swarm-agents-heading" className="card-title">
+              <Bot size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
               Autonomous 7-Agent Logistics Swarm
-            </h3>
+            </h2>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
               Pipeline: Disaster Detection → Demand Assessment → Inventory Allocation → Weather Risk → Dijkstra Routing → Fleet Coordination → Orchestrator Plan
             </div>
@@ -73,7 +73,7 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
             onClick={onRunSwarm}
             disabled={isOrchestrating}
           >
-            <Play size={13} />
+            <Play size={13} aria-hidden="true" />
             Execute Full Swarm Cycle
           </button>
         </div>
@@ -113,9 +113,9 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {status === 'success' && <CheckCircle2 size={14} style={{ color: 'var(--green)' }} />}
-                    {status === 'warning' && <AlertTriangle size={14} style={{ color: 'var(--orange)' }} />}
-                    {status === 'error' && <XCircle size={14} style={{ color: 'var(--red)' }} />}
+                    {status === 'success' && <CheckCircle2 size={14} style={{ color: 'var(--green)' }} aria-hidden="true" />}
+                    {status === 'warning' && <AlertTriangle size={14} style={{ color: 'var(--orange)' }} aria-hidden="true" />}
+                    {status === 'error' && <XCircle size={14} style={{ color: 'var(--red)' }} aria-hidden="true" />}
                     <StatusBadge value={status} />
                   </div>
                 </div>
@@ -141,6 +141,7 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
                     type="button"
                     className="btn"
                     style={{ padding: '3px 8px', fontSize: 11 }}
+                    aria-expanded={isExpanded}
                     onClick={() => setExpandedAgentId(isExpanded ? null : def.id)}
                   >
                     {isExpanded ? 'Hide Output' : 'Inspect Output'}
@@ -148,7 +149,7 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
                 </div>
 
                 {snap?.error && (
-                  <div style={{ marginTop: 8, fontSize: 12, color: '#fca5a5' }}>
+                  <div role="alert" style={{ marginTop: 8, fontSize: 12, color: '#fecaca' }}>
                     Error: {snap.error}
                   </div>
                 )}
@@ -192,11 +193,11 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
             );
           })}
         </div>
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card" aria-labelledby="agent-bus-heading">
         <div className="card-header">
-          <h3 className="card-title">Live Inter-Agent Communication Bus</h3>
+          <h2 id="agent-bus-heading" className="card-title">Live Inter-Agent Communication Bus</h2>
           <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
             {messages.length} structured messages exchanged
           </span>
@@ -220,7 +221,7 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600 }}>
                     <span style={{ color: 'var(--cyan)' }}>{msg.fromAgent}</span>
-                    <ArrowRight size={13} style={{ color: 'var(--text-muted)' }} />
+                    <ArrowRight size={13} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                     <span style={{ color: '#93c5fd' }}>{msg.toAgent}</span>
                     <span className="badge badge-muted mono">{msg.type}</span>
                   </div>
@@ -233,7 +234,7 @@ export default function MultiAgentView({ state, onRunSwarm, isOrchestrating }) {
             ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

@@ -9,8 +9,8 @@ export default function FleetCoordinationView({ state, onManualAssignVehicle }) 
   );
   const [selectedRequestId, setSelectedRequestId] = useState(
     state.requests.find((r) => r.status === 'pending' || r.status === 'partial')?.id ||
-      state.requests[0]?.id ||
-      ''
+    state.requests[0]?.id ||
+    ''
   );
   const [assignError, setAssignError] = useState('');
 
@@ -26,13 +26,13 @@ export default function FleetCoordinationView({ state, onManualAssignVehicle }) 
 
   return (
     <div>
-      <div className="card" style={{ marginBottom: 14 }}>
+      <section className="card" style={{ marginBottom: 14 }} aria-labelledby="fleet-roster-heading">
         <div className="card-header">
           <div>
-            <h3 className="card-title">
-              <Truck size={16} style={{ color: 'var(--blue)' }} />
+            <h2 id="fleet-roster-heading" className="card-title">
+              <Truck size={16} style={{ color: 'var(--blue)' }} aria-hidden="true" />
               Autonomous Fleet &amp; Vehicle Coordination
-            </h3>
+            </h2>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
               Enforces zero double-assignments, strict capacity boundaries, and dynamic rerouting on corridor closures.
             </div>
@@ -57,6 +57,7 @@ export default function FleetCoordinationView({ state, onManualAssignVehicle }) 
             <tbody>
               {state.vehicles.map((v) => {
                 const loadPct = v.capacity > 0 ? Math.min(100, Math.round(((v.cargoUnits || 0) / v.capacity) * 100)) : 0;
+                const progressPct = Math.round((v.progress || 0) * 100);
                 return (
                   <tr key={v.id}>
                     <td className="mono">{v.id}</td>
@@ -76,8 +77,15 @@ export default function FleetCoordinationView({ state, onManualAssignVehicle }) 
                     </td>
                     <td>{v.assignedDestinationName || 'Standby'}</td>
                     <td style={{ minWidth: 110 }}>
-                      <div className="progress-track">
-                        <div className="progress-fill" style={{ width: `${Math.round((v.progress || 0) * 100)}%` }} />
+                      <div
+                        className="progress-track"
+                        role="progressbar"
+                        aria-label={`${v.name} delivery progress`}
+                        aria-valuenow={progressPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div className="progress-fill" style={{ width: `${progressPct}%` }} />
                       </div>
                     </td>
                     <td className="mono">{v.etaMinutes > 0 ? `${v.etaMinutes} min` : '-'}</td>
@@ -87,17 +95,20 @@ export default function FleetCoordinationView({ state, onManualAssignVehicle }) 
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card" aria-labelledby="manual-dispatch-heading">
         <div className="card-header">
-          <h3 className="card-title">Manual Vehicle Override Dispatch (Capacity &amp; Conflict Validated)</h3>
+          <h2 id="manual-dispatch-heading" className="card-title">
+            Manual Vehicle Override Dispatch (Capacity &amp; Conflict Validated)
+          </h2>
         </div>
         <form onSubmit={handleManualAssign}>
           <div className="form-grid">
             <div>
-              <label className="field-label">Select Vehicle</label>
+              <label htmlFor="fleet-select-vehicle" className="field-label">Select Vehicle</label>
               <select
+                id="fleet-select-vehicle"
                 className="select"
                 style={{ width: '100%' }}
                 value={selectedVehicleId}
@@ -111,8 +122,9 @@ export default function FleetCoordinationView({ state, onManualAssignVehicle }) 
               </select>
             </div>
             <div>
-              <label className="field-label">Target Emergency Request</label>
+              <label htmlFor="fleet-select-request" className="field-label">Target Emergency Request</label>
               <select
+                id="fleet-select-request"
                 className="select"
                 style={{ width: '100%' }}
                 value={selectedRequestId}
@@ -126,14 +138,18 @@ export default function FleetCoordinationView({ state, onManualAssignVehicle }) 
               </select>
             </div>
           </div>
-          {assignError && <div style={{ color: '#fca5a5', fontSize: 12, marginTop: 8 }}>{assignError}</div>}
+          {assignError && (
+            <div role="alert" style={{ color: '#fecaca', fontSize: 12.5, marginTop: 8 }}>
+              {assignError}
+            </div>
+          )}
           <div style={{ marginTop: 12 }}>
             <button type="submit" className="btn btn-primary">
               Dispatch Selected Vehicle
             </button>
           </div>
         </form>
-      </div>
+      </section>
     </div>
   );
 }

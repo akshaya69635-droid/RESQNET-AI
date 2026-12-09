@@ -47,9 +47,9 @@ export default function Sidebar({ activeTab, onSelectTab, metrics }) {
   };
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" aria-label="Application Sidebar">
       <div className="sidebar-brand">
-        <div className="brand-mark">
+        <div className="brand-mark" aria-hidden="true">
           <Radio size={18} />
         </div>
         <div>
@@ -69,15 +69,17 @@ export default function Sidebar({ activeTab, onSelectTab, metrics }) {
             {NAV_MODULES.filter((m) => m.group === group).map((mod) => {
               const Icon = mod.icon;
               const badge = getBadge(mod.id);
+              const isActive = activeTab === mod.id;
               return (
                 <button
                   key={mod.id}
                   type="button"
-                  className={`nav-btn ${activeTab === mod.id ? 'active' : ''}`}
+                  className={`nav-btn ${isActive ? 'active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => onSelectTab(mod.id)}
                 >
                   <span className="nav-btn-left">
-                    <Icon size={15} />
+                    <Icon size={15} aria-hidden="true" />
                     <span>{mod.label}</span>
                   </span>
                   {badge && (

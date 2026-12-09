@@ -29,13 +29,13 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
 
   return (
     <div>
-      <div className="card" style={{ marginBottom: 14 }}>
+      <section className="card" style={{ marginBottom: 14 }} aria-labelledby="route-optimizer-heading">
         <div className="card-header">
           <div>
-            <h3 className="card-title">
-              <Navigation size={16} style={{ color: 'var(--cyan)' }} />
+            <h2 id="route-optimizer-heading" className="card-title">
+              <Navigation size={16} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
               Dijkstra Weighted Route Optimizer &amp; Alternative Comparison
-            </h3>
+            </h2>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
               Normalized Composite Weight: 30% Distance + 30% Weather-Adjusted Time + 40% Corridor Risk (Blocked roads strictly excluded)
             </div>
@@ -44,8 +44,9 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
 
         <div className="form-grid" style={{ marginBottom: 14 }}>
           <div>
-            <label className="field-label">Origin Depot</label>
+            <label htmlFor="route-origin-select" className="field-label">Origin Depot</label>
             <select
+              id="route-origin-select"
               className="select"
               style={{ width: '100%' }}
               value={originNodeId}
@@ -59,8 +60,9 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
             </select>
           </div>
           <div>
-            <label className="field-label">Destination Shelter / Disaster Sector</label>
+            <label htmlFor="route-dest-select" className="field-label">Destination Shelter / Disaster Sector</label>
             <select
+              id="route-dest-select"
               className="select"
               style={{ width: '100%' }}
               value={destNodeId}
@@ -76,7 +78,11 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
         </div>
 
         {!evaluation.feasible ? (
-          <div className="alert-banner" style={{ borderColor: 'rgba(239,68,68,0.5)', background: 'rgba(239,68,68,0.12)', color: '#fca5a5' }}>
+          <div
+            role="alert"
+            className="alert-banner"
+            style={{ borderColor: 'rgba(239,68,68,0.5)', background: 'rgba(239,68,68,0.12)', color: '#fecaca' }}
+          >
             <span>
               <strong>Destination Unreachable:</strong> {evaluation.reason} Reopen a connecting road corridor below to restore routing.
             </span>
@@ -105,7 +111,7 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
                       <td>
                         {isSelected ? (
                           <span className="badge badge-success">
-                            <CheckCircle2 size={11} /> Selected
+                            <CheckCircle2 size={11} aria-hidden="true" /> Selected
                           </span>
                         ) : (
                           <span className="badge badge-muted">Alternative</span>
@@ -137,11 +143,13 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
             </table>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card" aria-labelledby="road-segments-heading">
         <div className="card-header">
-          <h3 className="card-title">Road Network Segments (Toggle Blockages to Test Dynamic Rerouting)</h3>
+          <h2 id="road-segments-heading" className="card-title">
+            Road Network Segments (Toggle Blockages to Test Dynamic Rerouting)
+          </h2>
           <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
             {(state.roadEdges || []).filter((e) => e.blocked).length} / {(state.roadEdges || []).length} blocked
           </span>
@@ -178,9 +186,10 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
                       type="button"
                       className={`btn ${edge.blocked ? 'btn-success' : 'btn-danger'}`}
                       style={{ padding: '4px 9px', fontSize: 11.5 }}
+                      aria-label={`${edge.blocked ? 'Reopen' : 'Block'} ${edge.roadName}`}
                       onClick={() => onToggleRoadBlock(edge.id)}
                     >
-                      {edge.blocked ? <Unlock size={12} /> : <ShieldAlert size={12} />}
+                      {edge.blocked ? <Unlock size={12} aria-hidden="true" /> : <ShieldAlert size={12} aria-hidden="true" />}
                       {edge.blocked ? 'Reopen' : 'Block Road'}
                     </button>
                   </td>
@@ -189,7 +198,7 @@ export default function RouteOptimizationView({ state, onToggleRoadBlock }) {
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

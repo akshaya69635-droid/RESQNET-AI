@@ -1,4 +1,5 @@
 import { clamp } from '../utils/geo.js';
+import { sanitizeErrorMessage } from '../utils/sanitize.js';
 import { createAgentMessage, createAgentResponse } from './agentBase.js';
 
 export const AGENT_ID = 'AGENT-05';
@@ -15,16 +16,24 @@ const DEFAULT_WEIGHTS = {
  */
 function buildAdjacencyGraph(nodes, edges, zoneRiskMap = {}, penalizedEdgeIds = new Set(), weights = DEFAULT_WEIGHTS) {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  const openEdges = edges.filter((e) => !e.blocked);
+  const openEdges = edges.filter(
+    (e) =>
+      e &&
+      !e.blocked &&
+      Number.isFinite(Number(e.distanceKm)) &&
+      Number(e.distanceKm) > 0 &&
+      Number.isFinite(Number(e.baseTimeMin)) &&
+      Number(e.baseTimeMin) > 0
+  );
 
-  const maxDistance = Math.max(1, ...edges.map((e) => Number(e.distanceKm || 1)));
-  const maxTime = Math.max(1, ...edges.map((e) => Number(e.baseTimeMin || 1) * 1.6));
+  const maxDistance = Math.max(1, ...openEdges.map((e) => Number(e.distanceKm || 1)));
+  const maxTime = Math.max(1, ...openEdges.map((e) => Number(e.baseTimeMin || 1) * 1.6));
 
   const adj = new Map();
   nodes.forEach((n) => adj.set(n.id, []));
 
   openEdges.forEach((edge) => {
-    const zoneRisk = Number(zoneRiskMap[edge.zoneId] ?? 30) / 100;
+    const zoneRisk = clamp(Number(zoneRiskMap[edge.zoneId] ?? 30) / 100, 0, 1);
     const combinedRisk = clamp(Number(edge.baseRisk || 0.2) * 0.55 + zoneRisk * 0.45, 0, 1);
     const effectiveTimeMin = Number((edge.baseTimeMin * (1 + zoneRisk * 0.55)).toFixed(1));
 
@@ -166,7 +175,7 @@ function runDijkstra(nodes, edges, startNodeId, endNodeId, zoneRiskMap, penalize
 }
 
 /**
- * Computes optimal safest-feasible route and up to 2 distinct alternative routes for comparison.
+ * Computes optimal safest-feasible route and up to 3 distinct alternative routes for comparison.
  */
 export function findOptimalAndAlternativeRoutes({
   nodes,
@@ -337,7 +346,7 @@ export function runRouteOptimizationAgent(input) {
       startedAt,
       inputSummary: 'Graph validation failed',
       output: null,
-      error: err.message,
+      error: sanitizeErrorMessage(err),
     });
   }
 }

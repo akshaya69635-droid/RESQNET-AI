@@ -19,8 +19,8 @@ export default function WarehouseInventoryView({ state, onUpdateInventory }) {
     const validated = {};
     for (const { key, label } of SUPPLY_TYPES) {
       const val = Number(draftInv[key]);
-      if (!Number.isFinite(val) || val < 0) {
-        setErrorMsg(`${label} quantity must be a valid non-negative number.`);
+      if (!Number.isFinite(val) || val < 0 || val > 10000000) {
+        setErrorMsg(`${label} quantity must be between 0 and 10,000,000.`);
         return;
       }
       validated[key] = Math.floor(val);
@@ -36,20 +36,25 @@ export default function WarehouseInventoryView({ state, onUpdateInventory }) {
         {state.warehouses.map((wh) => {
           const isEditing = editingWhId === wh.id;
           return (
-            <div key={wh.id} className="card">
+            <section key={wh.id} className="card" aria-label={`Warehouse ${wh.name}`}>
               <div className="card-header">
                 <div>
-                  <h3 className="card-title">
-                    <Warehouse size={15} style={{ color: 'var(--cyan)' }} />
+                  <h2 className="card-title">
+                    <Warehouse size={15} style={{ color: 'var(--cyan)' }} aria-hidden="true" />
                     {wh.name}
-                  </h3>
+                  </h2>
                   <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
                     {wh.id} · {wh.location}
                   </div>
                 </div>
                 {!isEditing ? (
-                  <button type="button" className="btn" onClick={() => startEdit(wh)}>
-                    <PackagePlus size={13} />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => startEdit(wh)}
+                    aria-label={`Update stock for ${wh.name}`}
+                  >
+                    <PackagePlus size={13} aria-hidden="true" />
                     Update Stock
                   </button>
                 ) : (
@@ -65,51 +70,61 @@ export default function WarehouseInventoryView({ state, onUpdateInventory }) {
               </div>
 
               {isEditing && errorMsg && (
-                <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 8 }}>{errorMsg}</div>
+                <div role="alert" style={{ color: '#fecaca', fontSize: 12, marginBottom: 8 }}>
+                  {errorMsg}
+                </div>
               )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {SUPPLY_TYPES.map(({ key, label, unit }) => (
-                  <div
-                    key={key}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '6px 9px',
-                      background: '#081020',
-                      borderRadius: 6,
-                    }}
-                  >
-                    <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{label}</span>
-                    {isEditing ? (
-                      <input
-                        type="number"
-                        min="0"
-                        className="input mono"
-                        style={{ width: 110, padding: '4px 8px', textAlign: 'right' }}
-                        value={draftInv[key] ?? 0}
-                        onChange={(e) =>
-                          setDraftInv((prev) => ({ ...prev, [key]: e.target.value }))
-                        }
-                      />
-                    ) : (
-                      <span className="mono" style={{ fontWeight: 600 }}>
-                        {formatNumber(wh.inventory[key])} <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{unit}</span>
-                      </span>
-                    )}
-                  </div>
-                ))}
+                {SUPPLY_TYPES.map(({ key, label, unit }) => {
+                  const inputId = `wh-${wh.id}-${key}`;
+                  return (
+                    <div
+                      key={key}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '6px 9px',
+                        background: '#081020',
+                        borderRadius: 6,
+                      }}
+                    >
+                      <label htmlFor={isEditing ? inputId : undefined} style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        {label}
+                      </label>
+                      {isEditing ? (
+                        <input
+                          id={inputId}
+                          type="number"
+                          min="0"
+                          max="10000000"
+                          aria-label={`${wh.name} ${label}`}
+                          className="input mono"
+                          style={{ width: 110, padding: '4px 8px', textAlign: 'right' }}
+                          value={draftInv[key] ?? 0}
+                          onChange={(e) =>
+                            setDraftInv((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                        />
+                      ) : (
+                        <span className="mono" style={{ fontWeight: 600 }}>
+                          {formatNumber(wh.inventory[key])} <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{unit}</span>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            </div>
+            </section>
           );
         })}
       </div>
 
       <div className="grid-2">
-        <div className="card">
+        <section className="card" aria-labelledby="allocation-ledger-heading">
           <div className="card-header">
-            <h3 className="card-title">Supply Allocation Ledger</h3>
+            <h2 id="allocation-ledger-heading" className="card-title">Supply Allocation Ledger</h2>
             <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
               {(state.allocations || []).length} batches
             </span>
@@ -148,11 +163,13 @@ export default function WarehouseInventoryView({ state, onUpdateInventory }) {
               </table>
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="card">
+        <section className="card" aria-labelledby="shortage-advisories-heading">
           <div className="card-header">
-            <h3 className="card-title">Alternative Warehouse &amp; Shortage Advisories</h3>
+            <h2 id="shortage-advisories-heading" className="card-title">
+              Alternative Warehouse &amp; Shortage Advisories
+            </h2>
           </div>
           {(state.alternativeRecommendations || []).length === 0 ? (
             <div style={{ color: 'var(--green)', fontSize: 13 }}>
@@ -182,7 +199,7 @@ export default function WarehouseInventoryView({ state, onUpdateInventory }) {
               ))}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

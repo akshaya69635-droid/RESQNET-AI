@@ -1,3 +1,5 @@
+import { createUniqueId } from '../utils/sanitize.js';
+
 /**
  * Shared agent contract helper for RESQNET AI Multi-Agent Swarm.
  * Ensures every agent produces a validated, timestamped, structured response.
@@ -33,7 +35,7 @@ export function createAgentResponse({
 
 export function createAgentMessage({ fromAgent, toAgent, type, summary, payload }) {
   return {
-    id: `MSG-${Date.now()}-${fromAgent}-${toAgent}`,
+    id: createUniqueId(`MSG-${fromAgent.slice(0, 3).toUpperCase()}`),
     timestamp: new Date().toISOString(),
     fromAgent,
     toAgent,
